@@ -46,6 +46,10 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 - [ ] **kognogos-dev 2.1.0 → 2.1.3 before Saturday's round** — Javier: `ssh -t kognogos-dev nog install nog` (yay builds 2.1.3 from the AUR; an explicit install is not held by nog's window), then `ssh kognogos-dev nog --version`
 - [ ] Saturday 2026-11-14 after the round: the damage check (sheet 4.2)
 
+## Found 2026-11-27 — Javier's desktop update (`--promote linux-zen,linux-zen-headers,flatpak`, 20:11)
+- [ ] **F-34 #71**: "coupling did not converge after 16 passes; proceeding with the current plan" on a promote run with a long chain (openssl 4 promoted with linux-zen-headers, then qt5-base, python, linux-lts…, while Plasma 6.8.3 stayed coupled). The code calls it a bug in a rule; over-holding, so no damage. Not reproduced (state moved on); run log kept until ~12-27. Fix: the give-up message names the packages that changed bucket in the last passes, plus a two-rule oscillation test, then the rule itself
+- [x] **Not a nog bug, checked:** the same run let NVIDIA 620.73.04 in, and the desktop crawled (homelab#42, rolled back and locked). 620 was built 11-19, installed 11-27 = 8½ days, past Tier 1's 7-day safety wait, the window counted from the first sighting (Oct 8) by design (#27). Whether graphics drivers deserve a longer safety wait is Javier's design call, not filed
+
 ## Found 2026-10-30 — hypeForge's Sway package
 - [ ] **F-28 (#64): a package held by another package's exact dependency reads as "you answered no, or it hit a problem"** — `sway-hypeforge` pins `sway=1:1.12` on purpose (hypeForge D-128); nog should say Sway is held by it until the rebuild, in `install`, `update` and unattended updates
 
