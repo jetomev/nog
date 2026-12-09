@@ -412,7 +412,7 @@ The tier digit is colour-coded — red, yellow, green — and non-official sourc
 
 ### nog for programs *(v1.6.0)*
 
-[nogForge](https://github.com/jetomev/nogforge), the Forge Suite's package app, shows what nog decides and never decides itself. So nog says it as data: `--json` gives exactly one JSON document on stdout (everything nog usually prints goes to stderr), and a JSON run writes no banner and no line in the run history.
+[nogForge](https://github.com/jetomev/forge-suite/tree/main/nogforge), the Forge Suite's package app, shows what nog decides and never decides itself. So nog says it as data: `--json` gives exactly one JSON document on stdout (everything nog usually prints goes to stderr), and a JSON run writes no banner and no line in the run history.
 
 | Command | Gives |
 |---|---|
