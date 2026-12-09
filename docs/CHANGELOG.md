@@ -2,6 +2,17 @@
 
 *The README carries the two most recent entries; the complete history lives here, newest-first.*
 
+### v2.1.4 — December 2026
+
+**The AUR step's question sits where it belongs** (F-35 [#72](https://github.com/jetomev/nog/issues/72)). Found in the maintainer's own update on 2026-12-08, and not for the first time.
+
+- **What it looked like.** At the end of an update, when the AUR helper handed its packages to pacman, `:: Proceed with installation? [Y/n]` came out in the middle of the package table, with text all around it and the cursor waiting further down.
+- **Why.** pacman writes its table to one stream and its question to another. nog passed the question through itself on the way to the screen, while the table went straight there, and the two raced. v1.5.8 fixed exactly this for pacman's own step; the AUR step still went the old way.
+- **The fix.** The AUR step runs straight on the terminal too, and a test keeps every step that asks questions that way.
+- **Nothing lost.** nog used to read a failed step's reason (a password nobody typed in time, the last error line) on its way through. It now reads it from the run's own `.log` file, written as the screen fills, so the AUR step keeps its reason and pacman's step, which had none since v1.5.8, gets one back. A run that isn't recorded (no terminal) keeps the exit status, as before.
+
+Tests: 327 → 329 (the guard seen failing on 2.1.3's code). Warnings unchanged at 6.
+
 ### v2.1.3 — November 2026
 
 **A library that doesn't declare its versions now waits for the held program rebuilt for it** (F-32 [#69](https://github.com/jetomev/nog/issues/69)). Found in the maintainer's own run of the locally built 2.1.2 on 2026-11-11, before it went to the AUR.

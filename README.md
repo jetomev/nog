@@ -9,7 +9,7 @@
 ![Base: Arch Linux](https://img.shields.io/badge/Base-Arch%20Linux-1793d1.svg)
 ![Language: Rust](https://img.shields.io/badge/Language-Rust-dea584.svg)
 ![Status: Stable](https://img.shields.io/badge/Status-Stable-brightgreen.svg)
-![Version: 2.1.3](https://img.shields.io/badge/Version-2.1.3-purple.svg)
+![Version: 2.1.4](https://img.shields.io/badge/Version-2.1.4-purple.svg)
 [![AUR](https://img.shields.io/aur/version/nog?color=1793d1&cacheSeconds=1801)](https://aur.archlinux.org/packages/nog)
 
 > 🛡 **Security** — every release is GPG-signed and every commit is GitHub-Verified. **[Where We Stand](https://github.com/jetomev/KognogOS/blob/main/docs/where-we-stand.md)** covers our response to the 2026 AUR supply-chain attacks and how to check us yourself.
@@ -444,7 +444,7 @@ General settings, and **the authoritative hold durations**.
 
 ```toml
 [general]
-version = "2.1.3"
+version = "2.1.4"
 log_level = "info"
 
 [paths]
@@ -817,21 +817,22 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 
 ## Roadmap
 
-> **v2.1.3** — 2026-11-11: a library that doesn't declare its versions (simdjson, libmupdf) waits for the held program rebuilt for it ([#69](https://github.com/jetomev/nog/issues/69), found in the maintainer's own run of 2.1.2). Released on the AUR the same night, from 2.1.0 straight to 2.1.3, with 2.1.1's and 2.1.2's fixes.
+> **v2.1.4** — 2026-12-08: the AUR step's "Proceed with installation?" sits under its package table again ([#72](https://github.com/jetomev/nog/issues/72), found in the maintainer's own update).
 >
-> **v2.1.2** — 2026-11-11: a package that would bring in a new package taking over a held package's files waits for it ([#68](https://github.com/jetomev/nog/issues/68)). On GitHub only.
+> **v2.1.3** — 2026-11-11: a library that doesn't declare its versions (simdjson, libmupdf) waits for the held program rebuilt for it ([#69](https://github.com/jetomev/nog/issues/69), found in the maintainer's own run of 2.1.2). Released on the AUR the same night, from 2.1.0 straight to 2.1.3, with 2.1.1's and 2.1.2's fixes.
+
+### v2.1.4 — the AUR step's question in its place (F-35 [#72](https://github.com/jetomev/nog/issues/72)) — tagged 2026-12-08; the AUR after Javier's run
+
+- [x] The AUR helper's step runs straight on the terminal, like pacman's own step since v1.5.8, so pacman's `Proceed with installation?` sits under its package table instead of in the middle of it
+- [x] A failed step's reason (a password not typed in time, the last `error:` line) is read from the run's own `.log`, so the AUR step keeps it, and pacman's step gets it back
+- [x] 327 → 329 tests (the guard seen failing on 2.1.3's code), warnings 6
+- [ ] Javier installs the locally built package; the next update with an AUR package ready shows the question in place; then the AUR push
 
 ### v2.1.3 — libraries a package does not declare (F-32 [#69](https://github.com/jetomev/nog/issues/69)) — released 2026-11-11 (GitHub + AUR, after Javier's run)
 
 - [x] For every pending update whose upstream version changes, the library files it ships today join the linkage scan; a Ready one shipping an undeclared library waits for a held package that links it and was rebuilt after it
 - [x] 319 → 327 tests (the end-to-end one seen failing with the rule off), warnings 6; replayed over Javier's real 20:34 run (`scripts/replay-f32.py`): 7 of 180 Ready held, both real breaks among them (simdjson → nodejs, libmupdf → zathura-pdf-mupdf), 5 that kept their number would have waited needlessly
 - [x] Javier installed the locally built package and retried ([testing/](testing/20261111%20-%20Test%20Matrix%20for%20nog%20v2-1-3.md), 2026-11-11 21:11–21:50: 18 PASS, 1 deferred to the monthly round); **AUR 2.1.3-1 pushed 21:55**; #67, #68, #69 closed ([#70](https://github.com/jetomev/nog/issues/70), F-33, open for a later version)
-
-### v2.1.2 — new packages that take a held package's files (F-31 [#68](https://github.com/jetomev/nog/issues/68)) — tagged 2026-11-11; never on the AUR: Javier's run found F-32, shipped in 2.1.3
-
-- [x] A Ready package whose new version brings in a package not installed yet, one providing a library version a held package owns today and drops, waits with the held package; its pkgbase siblings follow
-- [x] 313 → 319 tests (the end-to-end one seen failing with the rule off), warnings 6; the desktop, read only: `scripts/dry-run-212.sh` OK (dotnet-runtime and dotnet-host Ready → Held; 2 moved, none the other way; pacman's view worked out from the databases: nothing new for the Ready set takes a held package's files, while the old list pulls `openssl-3` in)
-- [x] Javier installed the locally built package and ran it (2026-11-11 20:34): no conflicting files, the update finished; but simdjson and libmupdf, which declare no library versions, left node and zathura's PDF plugin without theirs (F-32) → 2.1.3; 2.1.2 never goes to the AUR
 
 ### Later
 
@@ -856,6 +857,17 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 
 ## Changelog
 
+### v2.1.4 — December 2026
+
+**The AUR step's question sits where it belongs** (F-35 [#72](https://github.com/jetomev/nog/issues/72)). Found in the maintainer's own update on 2026-12-08, and not for the first time.
+
+- **What it looked like.** At the end of an update, when the AUR helper handed its packages to pacman, `:: Proceed with installation? [Y/n]` came out in the middle of the package table, with text all around it and the cursor waiting further down.
+- **Why.** pacman writes its table to one stream and its question to another. nog passed the question through itself on the way to the screen, while the table went straight there, and the two raced. v1.5.8 fixed exactly this for pacman's own step; the AUR step still went the old way.
+- **The fix.** The AUR step runs straight on the terminal too, and a test keeps every step that asks questions that way.
+- **Nothing lost.** nog used to read a failed step's reason (a password nobody typed in time, the last error line) on its way through. It now reads it from the run's own `.log` file, written as the screen fills, so the AUR step keeps its reason and pacman's step, which had none since v1.5.8, gets one back. A run that isn't recorded (no terminal) keeps the exit status, as before.
+
+Tests: 327 → 329 (the guard seen failing on 2.1.3's code). Warnings unchanged at 6.
+
 ### v2.1.3 — November 2026
 
 **A library that doesn't declare its versions now waits for the held program rebuilt for it** (F-32 [#69](https://github.com/jetomev/nog/issues/69)). Found in the maintainer's own run of the locally built 2.1.2 on 2026-11-11, before it went to the AUR.
@@ -869,18 +881,6 @@ Tests: 319 → 327 (the end-to-end one seen failing with the rule switched off).
 
 **2.1.1 and 2.1.2 never went to the AUR**: the AUR moves from 2.1.0 to 2.1.3 in one step, with all three fixes.
 
-### v2.1.2 — November 2026
-
-**A package that would bring in a new package taking over a held package's files now waits for it** (F-31 [#68](https://github.com/jetomev/nog/issues/68)). Found in the maintainer's own run of the locally built 2.1.1 on 2026-11-11, before it went to the AUR.
-
-- **openssl's case, part two.** 2.1.1 held openssl 4.1.0 and everything rebuilt for it together, and that part worked. But Arch's move to OpenSSL 4 also added `openssl-3`, a new compat package carrying the OpenSSL 3 libraries for programs not rebuilt yet, and `dotnet-runtime` (Ready) now needs it by name. pacman installed it alongside the held openssl 3.6.5, which still owns `libcrypto.so.3` and `libssl.so.3`, and refused the whole update: *"conflicting files … exists in filesystem (owned by openssl)"*. Nothing installed.
-- **The new rule.** For each Ready package, nog follows the dependencies nothing installed answers to the packages pacman would install new, and theirs in turn. If one of them provides a library version that a held package provides today and will drop, the files move only when the held package does, so the Ready package waits with it (`coupled to openssl`), and its siblings from the same recipe (`dotnet-host`) with it.
-- **Its limit, said plainly.** The package databases don't list files, so nog compares library versions. A new package taking over files with no library version in common would still get through; the error and what to do are in Troubleshooting.
-
-Tests: 313 → 319 (the end-to-end one seen failing with the rule switched off). Warnings unchanged at 6. On the test desktop that day: dotnet-runtime and dotnet-host move to Held, nothing else changes. The check, read only: [scripts/dry-run-212.sh](scripts/dry-run-212.sh), which also works out pacman's view from the databases on its own.
-
-**2.1.1 never went to the AUR**: the AUR moves from 2.1.0 to 2.1.2 in one step, with both fixes.
-
 *The complete history lives in [docs/CHANGELOG.md](docs/CHANGELOG.md).*
 
 ## Related Projects
@@ -893,6 +893,7 @@ Tests: 313 → 319 (the end-to-end one seen failing with the rule switched off).
 - **[bitlaForge](https://github.com/jetomev/forge-suite/tree/main/bitlaforge)** — solo Bitcoin mining, honestly framed.
 
 All of them live in the [Forge Suite](https://github.com/jetomev/forge-suite) repository since 2026-10-22.
+
 
 ---
 

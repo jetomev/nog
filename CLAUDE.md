@@ -37,7 +37,7 @@ nogForge shows what nog decides and never decides itself, so nog's machine outpu
 - A field is never renamed or removed silently: change nogForge in step, raise its `nog>=` requirement, and update the man page (it documents every JSON document).
 
 ## How to build and test
-- `cargo test --release --locked`; **report the count every time** (327 passing + 6 ignored at v2.1.3; warnings 6). Read warnings from cargo's own `generated N warnings` line, not a grep count.
+- `cargo test --release --locked`; **report the count every time** (329 passing + 6 ignored at v2.1.4; warnings 6). Read warnings from cargo's own `generated N warnings` line, not a grep count.
 - **Never run a real install, removal, update or clean on the development desktop to test.** Unit tests feed pure functions strings and sample files; tests that read the live machine are `#[ignore]` and change nothing. Desktop checks go through `scripts/dry-run-*.sh`: the fresh binary, a throwaway HOME, sudo refused at once, every case stopping before a change; they log to `logs/`.
 - **Real changes happen in the KognogOS test VM** (`kognog-hypeforge`), from a named snapshot: `scripts/vm-put.py` copies the binary in, `vm-exec.py` runs a command, `vm-drive.py` answers prompts as they appear (typed-ahead answers get thrown away by sudo and pacman). The AUR recipe is built in a clean Arch chroot.
 - A release candidate is `scripts/make-rc-package.sh N` → `dist-rc/`, built with the AUR recipe and every test; Javier installs that and runs the written matrix.
