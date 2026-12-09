@@ -570,7 +570,7 @@ nog/
 |-- Cargo.toml / Cargo.lock
 ```
 
-Around 16,000 lines of Rust, with 285 tests that run on every release.
+Around 17,600 lines of Rust, with 329 tests that run on every release.
 
 Packaging lives in the AUR repository, not here. A second `PKGBUILD` in this tree diverged from it silently through two releases while both files reported the same version, so it was removed in v1.4.0 rather than kept in step by hand.
 
@@ -848,7 +848,7 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 - [x] **C3 · v1.8.0 → v1.9.0** — Install chain: pacman → AUR → Flatpak → Snap, always showing the source before installing. *The source shown and the AUR asked first in v1.8.0; Flatpak and Snap, the backend offers, and removal of what nog installed in v1.9.0.* *(Numbers moved up: v1.5.0 went to `nog install <file>`, #17, v1.6.0 and v1.7.0 to nogForge's needs.)*
 - [x] **C4 · v2.0.0** — Full command surface plus `--json` output. *Its `--json` half shipped early, in v1.6.0: `list`, `search` and the update plan, for nogForge. The rest — `search` and `list` across every source, `info`, `reinstall`, `tier`, `lock`/`unlock`, `status`, `history` — in v2.0.0.*
 - [x] **C5 · v2.0.0** — Maintenance and cleanup: orphans, AUR build caches, unused Flatpak runtimes, old Snap revisions. *Its first piece shipped early: `nog clean` for pacman's cache, v1.5.5 ([#15](https://github.com/jetomev/nog/issues/15)); the rest in v2.0.0.*
-- [x] **C6** — nogForge, the visual companion, built on forgekit. *Its first beta, v0.3.0, shipped 2026-10-03 with nog v1.6.0; [v1.0.0](https://github.com/jetomev/nogforge/releases), its first stable release, on 2026-10-04 with nog v1.6.1 (Javier's call); v1.1.0 the same day runs nog inside its own window, on nog v1.7.0's steps. Flatpak and Snap installs and removals through nog since v1.9.0; its Flatpak and snap rows and its Maintenance page follow nog 2.0.0's `search`, `list` and `clean --json` ([nogforge](https://github.com/jetomev/nogforge)).*
+- [x] **C6** — nogForge, the visual companion, built on forgekit. *Its first beta, v0.3.0, shipped 2026-10-03 with nog v1.6.0; [v1.0.0](https://github.com/jetomev/forge-suite/releases), its first stable release, on 2026-10-04 with nog v1.6.1 (Javier's call); v1.1.0 the same day runs nog inside its own window, on nog v1.7.0's steps. Flatpak and Snap installs and removals through nog since v1.9.0; its Flatpak and snap rows and its Maintenance page follow nog 2.0.0's `search`, `list` and `clean --json` ([nogForge](https://github.com/jetomev/forge-suite/tree/main/nogforge)).*
 - [x] **C7 · v2.0.0** — the crown release: the arc complete, the docs swept, the man page whole
 
 *Every released version's roadmap lives in [docs/ROADMAP.md](docs/ROADMAP.md).*
