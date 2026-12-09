@@ -17,8 +17,8 @@
 
 | # | Check | Expected | Result | Notes |
 |---|---|---|---|---|
-| 2.1 | `nog install ~/Programs/aur-nog/build-214/nog-2.1.4-1-x86_64.pkg.tar.zst` | only nog changes, 2.1.3 → 2.1.4 | | |
-| 2.2 | `nog --version` | `nog 2.1.4` | | |
+| 2.1 | `nog install ~/Programs/aur-nog/build-214/nog-2.1.4-1-x86_64.pkg.tar.zst` | only nog changes, 2.1.3 → 2.1.4 | **PASS** | 21:10, one row nog 2.1.3-1 → 2.1.4-1, pacman's question under the table (the install path, already right in 2.1.3) |
+| 2.2 | `nog --version` | `nog 2.1.4` | **PASS** | 21:10 |
 | 2.3 | `nog update` with nothing Ready | the summary, the held list, thanks and the log; nothing asked | | |
 | 2.4 | The next `nog update` with an AUR package Ready | yay's `:: Proceed with installation? [Y/n]` sits under its package table, the cursor right after it | | can only be seen when an AUR update is Ready; until then DEFERRED |
 | 2.5 | `NOG_NEW=/usr/bin/nog NOG_OLD=<2.1.3 binary> scripts/dry-run-214.sh` | OK | | optional: the installed package against 2.1.3 |
