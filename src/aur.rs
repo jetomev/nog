@@ -256,7 +256,13 @@ pub fn upgrade_cleared(helper: Helper, packages: &[String], excluded: &[String])
         args.push(excluded.join(","));
     }
     let str_args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    crate::handoff::run(Command::new(helper.binary()).args(build_flags()).args(&str_args), helper.binary())
+    // v2.1.4 (F-35 #72): on screen, not through the stderr relay. The helper hands over to
+    // pacman, whose question (stderr) raced its package table (stdout, through sudo's pty)
+    // and landed in the middle of it. Same fix and same cost as pacman's step (F-8, v1.5.8):
+    // a failed build's reason stays on screen rather than in the log.
+    let mut cmd = Command::new(helper.binary());
+    cmd.args(build_flags()).args(&str_args);
+    crate::handoff::run_on_screen(&mut cmd, helper.binary())
 }
 
 /// Which AUR packages this run cleared: Ready ones, plus Unknowns the user
@@ -387,6 +393,19 @@ mod tests {
         // v2.1.0 (F-21): yay and paru both keep sudo's ticket fresh with --sudoloop, so a long
         // build never ends at a password prompt nobody is there to answer.
         assert!(build_flags().iter().any(|f| f == "--sudoloop"));
+    }
+
+    #[test]
+    fn steps_that_ask_questions_never_go_through_the_relay() {
+        // v2.1.4 (F-35 #72): pacman's question goes to stderr, its table to stdout. Relaying
+        // stderr through nog races sudo's pty and drops the question into the middle of the
+        // table (Javier's 12-08 run, the AUR step). F-8 fixed pacman's own step in v1.5.8;
+        // the helper step was missed. Every handoff in this file asks questions, so none may
+        // use the relay.
+        let src = include_str!("aur.rs");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(!code.contains("handoff::run("), "an AUR step relays stderr: use handoff::run_on_screen");
+        assert!(code.contains("handoff::run_on_screen("));
     }
 
     #[test]

@@ -59,13 +59,38 @@ pub fn run(cmd: &mut Command, what: &str) -> Handoff {
 /// race pacman's stdout, which reaches the terminal through sudo's
 /// pseudo-terminal: the question could land above the package table it asks
 /// about and scroll out of sight. With both streams on the terminal they
-/// arrive in pacman's own order. The cost: no failure reason is kept for
-/// these steps — the status is, and the reason stays on screen.
+/// arrive in pacman's own order.
+///
+/// v2.1.4 (F-35 #72): the AUR helper's step runs here too, and the reason is
+/// back. A person's run is recorded whole by `script -f` (record.rs), which
+/// writes the `.log` as the output appears; on a failure nog reads the tail
+/// of the part of that file written during this step, so a timed-out
+/// password (F-21) and the last `error:` line are still found. An unrecorded
+/// run (no terminal, no `script`) keeps the status only, as before.
 pub fn run_on_screen(cmd: &mut Command, what: &str) -> Handoff {
+    let log = crate::record::current();
+    let start = log.as_deref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
     let status = cmd
         .status()
         .unwrap_or_else(|e| panic!("nog: failed to launch {}: {}", what, e));
-    Handoff { status, reason: None }
+    let reason = match (status.success(), log, start) {
+        (false, Some(path), Some(start)) => tail_since(&path, start).and_then(|t| reason_from(&t)),
+        _ => None,
+    };
+    Handoff { status, reason }
+}
+
+/// The last `TAIL_BYTES` written to `path` after byte `start`: what the step
+/// that began at `start` put on screen. `None` when the file can't be read.
+fn tail_since(path: &std::path::Path, start: u64) -> Option<Vec<u8>> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let end = f.metadata().ok()?.len();
+    let from = start.max(end.saturating_sub(TAIL_BYTES as u64)).min(end);
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut buf = Vec::with_capacity((end - from) as usize);
+    f.read_to_end(&mut buf).ok()?;
+    Some(buf)
 }
 
 /// `run`, relaying to any sink. The terminal in real use; in tests, a sink
@@ -314,6 +339,28 @@ Errors occurred, no packages were upgraded.\n";
         // A progress redraw (CR alone) passes as it is.
         let mut cr = false;
         assert_eq!(to_crlf(b"10%\r20%\r", &mut cr), b"10%\r20%\r");
+    }
+
+    #[test]
+    fn a_step_on_screen_finds_its_reason_in_the_runs_log() {
+        // v2.1.4 (F-35 #72): only what this step wrote counts, capped at the tail.
+        let p = std::env::temp_dir().join(format!("nog-tail-since-{}.log", std::process::id()));
+        let before = b"error: an earlier step's problem\n";
+        let step = b"==> Finished making: snapd 2.78-1\n[sudo] password for j: \nsudo: timed out reading password\n";
+        let mut all = before.to_vec();
+        all.extend_from_slice(step);
+        std::fs::write(&p, &all).unwrap();
+        let tail = tail_since(&p, before.len() as u64).unwrap();
+        assert_eq!(tail, step.to_vec());
+        assert_eq!(reason_from(&tail).as_deref(), Some(PASSWORD_TIMED_OUT));
+        // nothing written during the step: no reason borrowed from before it
+        assert_eq!(reason_from(&tail_since(&p, all.len() as u64).unwrap()), None);
+        // a long step keeps only the last TAIL_BYTES
+        let long = vec![b'x'; TAIL_BYTES * 3];
+        std::fs::write(&p, &long).unwrap();
+        assert_eq!(tail_since(&p, 0).unwrap().len(), TAIL_BYTES);
+        let _ = std::fs::remove_file(&p);
+        assert_eq!(tail_since(&p, 0), None);
     }
 
     #[test]
