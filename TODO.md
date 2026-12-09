@@ -52,7 +52,7 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 - [x] Tag v2.1.4 (signed), GitHub Release Latest (reproducible tar `d557b5ed…` + SHA256SUMS, both .asc)
 - [x] **Javier installed the local build 21:10** (`nog --version` = 2.1.4) → **AUR 2.1.4-1 pushed `d04b788` 22:0x** (pre-flight: sha matches the release, .SRCINFO matches, pkgdesc 249 bytes). #72 closed with the story
 - [ ] **Matrix 2.4 (deferred)**: on the next update with an AUR package Ready, the question sits under its table. Then 2.3/2.5 and the tally
-- [x] **The 8 held Tier 1 packages, one at a time** (homelab #43, script `homelab/scripts/unlock-step1-lts.sh`): **step 1 linux-lts 6.18.67 PASS 21:51** (driver 615, 0 display errors). Next: step 2 linux-zen 7.2.11 → 7.3.7 on driver 615, after a day of normal use; step 3 the NVIDIA driver 620.85.02 (all four together)
+- [x] **The 8 held Tier 1 packages, one at a time** (homelab #43, script `homelab/scripts/unlock-step1-lts.sh`): **step 1 linux-lts 6.18.67 PASS 21:51** (driver 615, 0 display errors). Next: step 2 linux-zen 7.2.11 → 7.3.7 on driver 615 on **Thursday 2026-12-10** (Javier, "LTS seems fine"); step 3 the NVIDIA driver 620.85.02 (all four together)
 - [x] `/etc/ssl/private` 755 → 700 (empty folder; sudoForge box, 22:1x)
 
 ## Found 2026-11-27 — Javier's desktop update (`--promote linux-zen,linux-zen-headers,flatpak`, 20:11)
