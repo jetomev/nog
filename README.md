@@ -349,35 +349,33 @@ extra/htop 3.4.1-1 [installed] [Tier 3 — 7d hold]
 
 ### Example: `nog update`
 
-A real report on the development machine (30 Sep 2026), with the Held section trimmed. That day everything was on hold, so nog stopped before handing anything off:
+A real report on the development machine (8 Dec 2026), with the Held section trimmed. That day everything was on hold, so nog stopped before handing anything off:
 
 ```
-=============
-nog v1.5.4
-Update!
-=============
-
-Date: 09/30/2026
-Time: 05:52 PM
-User: jetomev
+=========================================
+  nog v2.1.4  ·  Update
+=========================================
+  Run:   nog update
+  Date:  12/08/2026   10:37 PM
+  User:  jetomev
 
 nog: Checking for pending updates ...
-Checking installed programs for 1 library version(s) this update removes...
+Checking installed programs for 862 library version(s) this update removes or may replace...
 
 SUMMARY:
 ========
 
 Source        Ready now   On hold   Total
 -----------------------------------------
-core                  0        13      13
-extra                 0        38      38
-multilib              0         6       6
-chaotic-aur           0         2       2
-AUR                   0         1       1
+core                  0        24      24
+extra                 0       229     229
+multilib              0         9       9
+chaotic-aur           0         7       7
+AUR                   0         0       0
 Flatpak               0         0       0
 Snap                  0         0       0
 -----------------------------------------
-Total                 0        60      60
+Total                 0       269     269
 
 READY TO INSTALL:
 =================
@@ -387,15 +385,17 @@ READY TO INSTALL:
 ON HOLD FROM INSTALL:
 =====================
 
-Package (60)         Source       Old Version               New Version               Tier  Note
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-alsa-card-profiles   extra        1:1.6.8-1                 1:1.6.9-1                 2     1 day remaining
-linux-lts            core         6.18.29-1                 6.18.54-1                 1     1 day · newest build too new · waiting since Jul 29 · 11 newer versions skipped
-mkinitcpio           core         41-4                      42.1-1                    1     3 days · newest build too new · waiting since Aug 13 · 2 newer versions skipped
-fresh-editor-bin     AUR          0.5.1-1                   0.5.2-1                   3     4 days remaining
-systemd              core         261.2-1                   262-1                     1     12 days remaining · waiting since Sep 13 · 1 newer version skipped
-glibc                core         2.44+r24+g16be1518495f-1  2.44+r50+g1848099f063e-1  1     26 days remaining
-  ⋮                  (54 more)
+Package (269)                Source       Old Version               New Version               Tier  Note
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+linux-zen                    extra        7.2.11.zen1-1             7.3.7.zen1-1              1     locked by you — `nog unlock` releases it
+nvidia-utils                 extra        615.71.09-1               620.85.02-1               1     locked by you — `nog unlock` releases it
+blender                      extra        17:5.3.0-1                17:5.3.1-1                3     1 day remaining · waiting since Dec 3 · 1 newer version skipped
+kwin                         extra        6.8.2-1                   6.8.4-1                   2     2 days · coupled to kdecoration
+pango                        extra        1:1.58.2-1                1:1.59.0-1                3     2 days remaining · waiting since Dec 4 · 1 newer version skipped
+glibc                        core         2.44+r50+g1848099f063e-1  2.44+r95+ga19add984c22-1  1     6 days remaining · waiting since Nov 15 · 1 newer version skipped
+teams-for-linux              chaotic-aur  2.32.1-1                  2.33.1-1                  3     3 days remaining
+shadow                       core         4.20.0.arch1-1            4.20.4.arch1-1            1     19 days remaining
+  ⋮                          (261 more)
 
 UNKNOWN:
 ========
@@ -403,10 +403,14 @@ UNKNOWN:
 (none)
 
 nog: Nothing to install — every pending update is held.
-nog: run logged to /home/jetomev/.local/share/nog/logs/20260930 nog-update.csv
+
+==> Done · update
+    Logged in:
+      ~/.local/share/nog/logs/20261208-223705 update.log
+    Thank you for using nog!
 ```
 
-The tier digit is colour-coded — red, yellow, green — and non-official sources get their own colour in the Source column. Details worth spotting: `fresh-editor-bin` is marked `AUR`; `linux-lts` finished its window but its newest build is too new for the safety wait; and `systemd` has been waiting since 13 September — the newer build that arrived since did not restart its countdown.
+The tier digit is colour-coded — red, yellow, green — and non-official sources get their own colour in the Source column. Details worth spotting: the kernel and the NVIDIA driver are `locked by you` (`nog lock`), so they stay put until you unlock them; `kwin` waits because the rest of Plasma does (`coupled to kdecoration`), so the desktop moves as one; and `pango` and `glibc` have been waiting since the first new version showed up — the newer builds that arrived since did not restart their countdowns.
 
 ---
 
