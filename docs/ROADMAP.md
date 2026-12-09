@@ -2,7 +2,7 @@
 
 *The README carries the upcoming work and the two most recent releases; everything older lives here, newest-first (the [locked convention](../README.md#roadmap)).*
 
-### v2.1.4 — the AUR step's question in its place (F-35 [#72](https://github.com/jetomev/nog/issues/72)) — tagged 2026-12-08; the AUR after Javier's run
+### v2.1.4 — the AUR step's question in its place (F-35 [#72](https://github.com/jetomev/nog/issues/72)) — released 2026-12-08, on the AUR the same night
 
 - [x] The AUR helper's step runs straight on the terminal, like pacman's own step since v1.5.8, so pacman's `Proceed with installation?` sits under its package table instead of in the middle of it
 - [x] A failed step's reason (a password not typed in time, the last `error:` line) is read from the run's own `.log`, so the AUR step keeps it, and pacman's step gets it back
