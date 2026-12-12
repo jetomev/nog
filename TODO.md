@@ -55,6 +55,11 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 - [x] **The 8 held Tier 1 packages, one at a time** (homelab #43, script `homelab/scripts/unlock-step1-lts.sh`): **step 1 linux-lts 6.18.67 PASS 21:51** (driver 615, 0 display errors). Next: step 2 linux-zen 7.2.11 → 7.3.7 on driver 615 on **Thursday 2026-12-10** (Javier, "LTS seems fine"); step 3 the NVIDIA driver 620.85.02 (all four together)
 - [x] `/etc/ssl/private` 755 → 700 (empty folder; sudoForge box, 22:1x)
 
+## 2026-12-12 · Gandalf's leftovers (from the Chief of Staff; sort in `homelab/docs/gandalf-handoff-sorted.md`)
+- [ ] **D-340: fix every open issue** — nog has 5 open: F-28 #64, F-29 #65, #66, F-33 #70, F-34 #71 (each has its own line on this list)
+- [ ] **#66 (with KognogOS#17): say so after an update when nog parked a new default of its own settings (`.pacnew`)** — the desktop still holds `/etc/nog/tier-pins.toml.pacnew`; merging it would drop the nvidia set out of Tier 1. KognogOS#17 (ship KognogOS's tier list in a package) is the other half and lives in KognogOS's room
+- [ ] **F-29 #65: a mirror serving an empty `extra.db` made nog plan from half the package lists, silently** — refuse to plan, or say so, when a sync database is empty or much smaller than expected
+
 ## Found 2026-11-27 — Javier's desktop update (`--promote linux-zen,linux-zen-headers,flatpak`, 20:11)
 - [ ] **F-34 #71**: "coupling did not converge after 16 passes; proceeding with the current plan" on a promote run with a long chain (openssl 4 promoted with linux-zen-headers, then qt5-base, python, linux-lts…, while Plasma 6.8.3 stayed coupled). The code calls it a bug in a rule; over-holding, so no damage. Not reproduced (state moved on); run log kept until ~12-27. Fix: the give-up message names the packages that changed bucket in the last passes, plus a two-rule oscillation test, then the rule itself
 - [x] **Not a nog bug, checked:** the same run let NVIDIA 620.73.04 in, and the desktop crawled (homelab#42, rolled back and locked). 620 was built 11-19, installed 11-27 = 8½ days, past Tier 1's 7-day safety wait, the window counted from the first sighting (Oct 8) by design (#27). Whether graphics drivers deserve a longer safety wait is Javier's design call, not filed
