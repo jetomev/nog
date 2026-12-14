@@ -2,6 +2,10 @@
 
 *How this project is built, tested and shipped. Written for the AI co-developer, and public on purpose: it is part of how the human + AI method is documented. The general working rules (release order, AUR hygiene, the update checklist) live in `~/.claude/CLAUDE.md` and `~/.claude/rules/`; this file holds only what is nog's own.*
 
+## This room
+@~/Programs/project-rooms/WORKFLOW.md
+- **Only nog's lines of the session briefing** (Javier, 2026-12-08): "this session only works nog". Other projects' rot and unwrapped sessions are not rendered and not wrapped here.
+
 ## What it is
 A tier-aware package manager for Arch Linux, written in Rust, and the package updater of KognogOS. It wraps **pacman**, an **AUR helper** (yay or paru, which do the AUR builds; nog never builds itself), **Flatpak** and **Snap** (each switched off quietly when not installed). Every package has a tier, and each tier's updates wait a set number of days so a bad update gets noticed before it lands: Tier 1 (kernel, bootloader, glibc, systemd) 30 days, Tier 2 (desktop and key apps) 15, Tier 3 (everything else) 7. `nog update` sorts every pending update into **Ready / Held / Unknown** before anything runs. v2.0.0 (16 Oct 2026) completed the v2 arc (#7): one tool for every source, `--json` on every query, `nog clean` across every source.
 
@@ -37,7 +41,7 @@ nogForge shows what nog decides and never decides itself, so nog's machine outpu
 - A field is never renamed or removed silently: change nogForge in step, raise its `nog>=` requirement, and update the man page (it documents every JSON document).
 
 ## How to build and test
-- `cargo test --release --locked`; **report the count every time** (329 passing + 6 ignored at v2.1.4; warnings 6). Read warnings from cargo's own `generated N warnings` line, not a grep count.
+- `cargo test --release --locked`; **report the count every time** (334 passing + 6 ignored since 2026-12-13: 329 at v2.1.4 + 5 in `tests/doc_agreement.rs`; warnings 6). Read warnings from cargo's own `generated N warnings` line, not a grep count.
 - **Never run a real install, removal, update or clean on the development desktop to test.** Unit tests feed pure functions strings and sample files; tests that read the live machine are `#[ignore]` and change nothing. Desktop checks go through `scripts/dry-run-*.sh`: the fresh binary, a throwaway HOME, sudo refused at once, every case stopping before a change; they log to `logs/`.
 - **Real changes happen in the KognogOS test VM** (`kognog-hypeforge`), from a named snapshot: `scripts/vm-put.py` copies the binary in, `vm-exec.py` runs a command, `vm-drive.py` answers prompts as they appear (typed-ahead answers get thrown away by sudo and pacman). The AUR recipe is built in a clean Arch chroot.
 - A release candidate is `scripts/make-rc-package.sh N` → `dist-rc/`, built with the AUR recipe and every test; Javier installs that and runs the written matrix.
