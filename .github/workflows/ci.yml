@@ -1,0 +1,33 @@
+# Runs nog's tests on every push and pull request, on Arch Linux itself
+# (nog is an Arch tool and links the system libzstd through pkg-config).
+# The tests change nothing on the machine: the ones that read a live system
+# are marked #[ignore] and do not run here.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install Rust and the build tools
+        run: pacman -Syu --noconfirm --needed rust base-devel git
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: cargo test --release --locked
+
+  clippy:
+    # Advice only for now: nog builds with a few known warnings, so this job
+    # reports and never fails the run.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    continue-on-error: true
+    steps:
+      - name: Install Rust and the build tools
+        run: pacman -Syu --noconfirm --needed rust base-devel git
+      - uses: actions/checkout@v4
+      - name: Clippy
+        run: cargo clippy --release --locked --all-targets
