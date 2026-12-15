@@ -14,7 +14,7 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 ## 2026-12-08 · after v2.1.4
 - [ ] **Matrix 2.4 (deferred)** (`testing/20261208 - Test Matrix for nog v2-1-4.md`): on the next update with an AUR package Ready, the question sits under its table. Then 2.3/2.5 and the tally
-- [ ] **kognogos-dev → 2.1.5** (it runs 2.1.3, checked 12-14) — Javier: `ssh -t kognogos-dev nog install nog`, then `ssh kognogos-dev nog --version`
+- [ ] **kognogos-dev → 2.1.5** (it ran 2.1.3 on 12-14): IT Manager's room does it with Javier (his word, 12-15); nothing to do here
 
 ## Later · 1.x (after KognogOS 1.0)
 - [ ] **`nog lock` by version** (Javier, 2026-10-23): lock a package at the version it has, so a new one waits; today `nog lock` is by name only
