@@ -33,6 +33,11 @@ pub struct InstalledDesc {
     pub provides: Vec<String>,
     /// `%DEPENDS%` — same shape.
     pub depends: Vec<String>,
+    /// v2.1.5 (F-33, #70): `%OPTDEPENDS%`, the names only (`pkg: why` -> `pkg`).
+    pub optdepends: Vec<String>,
+    /// v2.1.5 (F-33, #70): `%REASON%` is 1 — installed to serve another
+    /// package, not asked for by name.
+    pub as_dependency: bool,
 }
 
 /// Read every installed package's `%PROVIDES%` and `%DEPENDS%`.
@@ -78,6 +83,8 @@ fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
     let mut name: Option<String> = None;
     let mut provides: Vec<String> = Vec::new();
     let mut depends: Vec<String> = Vec::new();
+    let mut optdepends: Vec<String> = Vec::new();
+    let mut as_dependency = false;
 
     let mut key: Option<&str> = None;
     for line in contents.lines() {
@@ -94,11 +101,13 @@ fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
             Some("%NAME%") if name.is_none() => name = Some(t.to_string()),
             Some("%PROVIDES%") => provides.push(t.to_string()),
             Some("%DEPENDS%") => depends.push(t.to_string()),
+            Some("%OPTDEPENDS%") => optdepends.push(t.split(':').next().unwrap_or(t).trim().to_string()),
+            Some("%REASON%") => as_dependency = t == "1",
             _ => {}
         }
     }
 
-    name.map(|n| (n, InstalledDesc { provides, depends }))
+    name.map(|n| (n, InstalledDesc { provides, depends, optdepends, as_dependency }))
 }
 
 /// Who actually links a set of sonames, read from the binaries themselves

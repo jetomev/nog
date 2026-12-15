@@ -636,6 +636,7 @@ pub fn status(json: bool) {
             notice(if ready.is_empty() { C_GREEN } else { C_YELLOW }, if ready.is_empty() { "Updates: nothing waiting for you" } else { "Updates: some are ready" }, &lines);
         }
     }
+    super::print_own_parked();
     if !locked.is_empty() {
         notice(C_PEACH, &format!("Locked by you: {}", locked.len()), &[format!("{} — never updated until `nog unlock`.", locked.join(", "))]);
     }

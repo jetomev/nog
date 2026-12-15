@@ -1018,12 +1018,85 @@ pub fn coupling_demotions(
         .chain(pulled_in_coupling_demotions(ready, held, soname))
         .chain(undeclared_soname_demotions(ready, held, soname))
         .chain(module_dir_coupling_demotions(ready, held, soname))
+        .chain(exact_pin_demotions(ready, held, soname))
     {
         if claimed.insert(name.clone()) {
             out.push((name, partner));
         }
     }
     out
+}
+
+/// v2.1.5 (F-28, #64): an installed package that needs another at exactly one
+/// version. `sway-hypeforge` depends on `sway=1:1.12` on purpose (hypeForge
+/// D-128): a new Sway may only arrive with our rebuild. pacman refuses an
+/// update that breaks such a pin (`installing sway (1:1.13-1) breaks dependency
+/// 'sway=1:1.12' required by sway-hypeforge`), and nog read that as "you
+/// answered no, or it hit a problem".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pin {
+    /// The package that may not move.
+    pub package: String,
+    /// The exact version the holder asks for (`1:1.12`).
+    pub needed: String,
+    /// The installed package that asks for it.
+    pub holder: String,
+}
+
+/// Pure. Does `version` satisfy pacman's `=required`? Like pacman, a required
+/// version without a pkgrel matches every pkgrel of that version.
+pub fn satisfies_exact(version: &str, required: &str) -> bool {
+    let v = if required.contains('-') {
+        version
+    } else {
+        version.rsplit_once('-').map(|(a, _)| a).unwrap_or(version)
+    };
+    crate::cache::vercmp(v, required) == std::cmp::Ordering::Equal
+}
+
+/// Pure. Every installed package (other than `name` itself) that needs `name`
+/// at an exact version `new_version` does not satisfy. Sorted by holder.
+pub fn exact_pins(name: &str, new_version: &str, installed_depends: &HashMap<String, Vec<String>>) -> Vec<Pin> {
+    let mut pins: Vec<Pin> = installed_depends
+        .iter()
+        .filter(|(holder, _)| holder.as_str() != name)
+        .flat_map(|(holder, deps)| {
+            deps.iter()
+                .filter(|e| is_versioned(e) && dep_name(e) == name)
+                .filter_map(|e| e.split_once('=').map(|(_, v)| v.trim()))
+                .filter(|v| !satisfies_exact(new_version, v))
+                .map(|v| Pin { package: name.to_string(), needed: v.to_string(), holder: holder.clone() })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    pins.sort_by(|a, b| a.holder.cmp(&b.holder));
+    pins
+}
+
+/// v2.1.5 (F-28, #64): a Ready package whose new version breaks an exact pin
+/// waits with the package holding the pin. A holder with a pending update of
+/// its own lends its countdown; one with none (a local build such as
+/// `sway-hypeforge`, an AUR package) reads `blocked by <holder>` until it is
+/// rebuilt. A holder moving in the same run is left alone: its new version is
+/// what pacman will check.
+pub fn exact_pin_demotions(
+    ready: &[CouplingPkg],
+    _held: &[CouplingPkg],
+    data: &SonameData,
+) -> Vec<(String, String)> {
+    if ready.is_empty() || data.installed_depends.is_empty() {
+        return Vec::new();
+    }
+    let moving: HashSet<&str> = ready.iter().map(|p| p.name.as_str()).collect();
+    ready
+        .iter()
+        .filter_map(|cand| {
+            exact_pins(&cand.name, &cand.new_version, &data.installed_depends)
+                .into_iter()
+                .find(|pin| !moving.contains(pin.holder.as_str()))
+                .map(|pin| (cand.name.clone(), pin.holder))
+        })
+        .collect()
 }
 
 /// Convert seconds to days, rounding **up**. 0s -> 0d, 1s -> 1d, 86400s -> 1d,
@@ -1087,6 +1160,54 @@ fn days_ceil(seconds: u64) -> u64 {
     } else {
         (seconds + SECONDS_PER_DAY - 1) / SECONDS_PER_DAY
     }
+}
+
+/// v2.1.5 (F-33, #70): which of `blockers` nothing installed uses.
+///
+/// A `blocked by <package>` hold is right while something uses the old
+/// library. When the blocker is an orphan, the hold protects nobody and never
+/// lifts on its own: litehtml0.9 kept gumbo-parser waiting 38 days on this
+/// desktop (2026-10 to 11-11). An orphan here is all three:
+/// - installed to serve another package (`%REASON%` 1), not asked for by name;
+/// - required by nothing: no other installed package lists it or anything it
+///   provides as a dependency or an optional one;
+/// - linked by nothing: no other installed program or library uses any shared
+///   library it ships (`shipped`: package -> its sonames; `linked_by`: soname ->
+///   packages whose binaries name it).
+///
+/// Only says so. nog never removes anything on its own.
+pub fn unused_blockers(
+    blockers: &[String],
+    installed: &HashMap<String, crate::local_db::InstalledDesc>,
+    shipped: &HashMap<String, Vec<String>>,
+    linked_by: &HashMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for b in blockers {
+        let Some(desc) = installed.get(b) else { continue };
+        if !desc.as_dependency {
+            continue;
+        }
+        let names: HashSet<&str> = std::iter::once(b.as_str())
+            .chain(desc.provides.iter().map(|p| dep_name(p).trim()))
+            .collect();
+        let required = installed.iter().any(|(other, d)| {
+            other != b && d.depends.iter().chain(d.optdepends.iter()).any(|x| names.contains(dep_name(x.split(':').next().unwrap_or(x)).trim()))
+        });
+        if required {
+            continue;
+        }
+        let linked = shipped.get(b).into_iter().flatten().any(|lib| {
+            linked_by.get(lib).is_some_and(|by| by.iter().any(|p| p != b))
+        });
+        if linked {
+            continue;
+        }
+        out.push(b.clone());
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 #[cfg(test)]
@@ -2457,5 +2578,113 @@ mod tests {
         held.push(pkg("zathura-pdf-mupdf", "2026.07.18-6", "2026.07.18-7", None, 5));
         let why = settle(&mut ready, &mut held, &data);
         assert_eq!(why.get("libmupdf").map(String::as_str), Some("zathura-pdf-mupdf"));
+    }
+
+    // v2.1.5 (F-33, #70): the litehtml0.9 shape from this desktop.
+    fn desc(provides: &[&str], depends: &[&str], optdepends: &[&str], as_dependency: bool) -> crate::local_db::InstalledDesc {
+        crate::local_db::InstalledDesc {
+            provides: provides.iter().map(|s| s.to_string()).collect(),
+            depends: depends.iter().map(|s| s.to_string()).collect(),
+            optdepends: optdepends.iter().map(|s| s.to_string()).collect(),
+            as_dependency,
+        }
+    }
+
+    fn litehtml_desktop() -> (HashMap<String, crate::local_db::InstalledDesc>, HashMap<String, Vec<String>>) {
+        let mut inst = HashMap::new();
+        inst.insert("litehtml0.9".to_string(), desc(&[], &["gumbo-parser"], &[], true));
+        inst.insert("gumbo-parser".to_string(), desc(&["libgumbo.so=3-64"], &["glibc"], &[], true));
+        inst.insert("zathura".to_string(), desc(&[], &["glibc"], &["zathura-pdf-mupdf: PDF"], false));
+        let mut shipped = HashMap::new();
+        shipped.insert("litehtml0.9".to_string(), vec!["liblitehtml0.9.so=0-64".to_string()]);
+        (inst, shipped)
+    }
+
+    #[test]
+    fn an_orphan_blocker_is_named_as_unused() {
+        let (inst, shipped) = litehtml_desktop();
+        let got = unused_blockers(&["litehtml0.9".to_string()], &inst, &shipped, &HashMap::new());
+        assert_eq!(got, vec!["litehtml0.9"]);
+    }
+
+    #[test]
+    fn a_blocker_something_still_needs_is_not_unused() {
+        let b = vec!["litehtml0.9".to_string()];
+        // listed as a dependency (with a version), or as an optional one
+        for (who, d) in [("app", desc(&[], &["litehtml0.9>=0.9"], &[], false)),
+                         ("viewer", desc(&[], &[], &["litehtml0.9: HTML pages"], false))] {
+            let (mut inst, shipped) = litehtml_desktop();
+            inst.insert(who.to_string(), d);
+            assert!(unused_blockers(&b, &inst, &shipped, &HashMap::new()).is_empty(), "{}", who);
+        }
+        // a program links its library, declared or not
+        let (inst, shipped) = litehtml_desktop();
+        let mut linked = HashMap::new();
+        linked.insert("liblitehtml0.9.so=0-64".to_string(), vec!["some-aur-viewer".to_string()]);
+        assert!(unused_blockers(&b, &inst, &shipped, &linked).is_empty());
+        // you installed it by name: yours, not an orphan
+        let (mut inst, shipped) = litehtml_desktop();
+        inst.get_mut("litehtml0.9").unwrap().as_dependency = false;
+        assert!(unused_blockers(&b, &inst, &shipped, &HashMap::new()).is_empty());
+        // something needs what it provides
+        let (mut inst, shipped) = litehtml_desktop();
+        inst.get_mut("litehtml0.9").unwrap().provides.push("litehtml-compat=0.9".to_string());
+        inst.insert("app".to_string(), desc(&[], &["litehtml-compat"], &[], false));
+        assert!(unused_blockers(&b, &inst, &shipped, &HashMap::new()).is_empty());
+    }
+
+    #[test]
+    fn a_blocker_that_is_not_installed_is_never_called_unused() {
+        let (inst, shipped) = litehtml_desktop();
+        assert!(unused_blockers(&["ghost".to_string()], &inst, &shipped, &HashMap::new()).is_empty());
+    }
+
+    // ---- F-28 (#64): exact pins ------------------------------------------
+    // The 2026-10-30 hypeForge VM case: sway-hypeforge depends on sway=1:1.12
+    // on purpose; a sway 1:1.13 made pacman refuse the whole transaction.
+
+    fn needs(pairs: &[(&str, &[&str])]) -> SonameData {
+        let mut d = SonameData::default();
+        for (pkg, deps) in pairs {
+            d.installed_depends.insert(pkg.to_string(), deps.iter().map(|s| s.to_string()).collect());
+        }
+        d
+    }
+
+    #[test]
+    fn a_new_sway_waits_for_the_package_that_pins_the_old_one() {
+        let data = needs(&[("sway-hypeforge", &["sway=1:1.12", "wlroots0.19"]), ("waybar", &["sway>=1:1.10"])]);
+        let ready = vec![pkg("sway", "1:1.12-1", "1:1.13-1", None, 0)];
+        let d = coupling_demotions(&ready, &[], &data);
+        assert_eq!(d, vec![("sway".to_string(), "sway-hypeforge".to_string())]);
+        let pins = exact_pins("sway", "1:1.13-1", &data.installed_depends);
+        assert_eq!(pins, vec![Pin { package: "sway".into(), needed: "1:1.12".into(), holder: "sway-hypeforge".into() }]);
+    }
+
+    #[test]
+    fn a_rebuild_of_the_pinned_version_or_a_range_holds_nothing() {
+        // =1:1.12 matches every pkgrel of 1:1.12, as in pacman; a >= range is
+        // never a pin; a holder moving in the same run is pacman's to check.
+        let data = needs(&[("sway-hypeforge", &["sway=1:1.12"]), ("waybar", &["sway>=1:1.10"])]);
+        assert!(exact_pin_demotions(&[pkg("sway", "1:1.12-1", "1:1.12-3", None, 0)], &[], &data).is_empty());
+        let moving = vec![pkg("sway", "1:1.12-1", "1:1.13-1", None, 0), pkg("sway-hypeforge", "1:1.12-1", "1:1.13-1", None, 0)];
+        assert!(exact_pin_demotions(&moving, &[], &data).is_empty());
+        assert!(satisfies_exact("1:1.12-3", "1:1.12"));
+        assert!(!satisfies_exact("1:1.12-3", "1:1.12-1"), "a pkgrel in the pin is exact too");
+        assert!(!satisfies_exact("1.12-1", "1:1.12"), "the epoch counts");
+    }
+
+    #[test]
+    fn a_held_holder_lends_its_countdown() {
+        // The holder has its own update, held 4 days: the pinned package waits
+        // with it and clears with it.
+        let data = needs(&[("sway-hypeforge", &["sway=1:1.12"])]);
+        let ready = vec![pkg("sway", "1:1.12-1", "1:1.13-1", None, 0)];
+        let held = vec![pkg("sway-hypeforge", "1:1.12-1", "1:1.13-1", None, 4)];
+        let mut r = ready.clone();
+        let mut h = held.clone();
+        let why = settle(&mut r, &mut h, &data);
+        assert_eq!(why.get("sway").map(String::as_str), Some("sway-hypeforge"));
+        assert!(r.is_empty());
     }
 }

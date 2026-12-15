@@ -17,6 +17,11 @@ import sys
 
 VERDICTS = ["PASS", "FAIL", "N/A", "DEFERRED", "CANNOT TEST"]
 
+# Javier's own words (2026-12-02, the fix-day sheets: the rule that the
+# tester's column reads Works / Doesn't / Not sure). Exact aliases, not guesses.
+ALIASES = {"WORKS": "PASS", "DOESN'T": "FAIL", "DOESN’T": "FAIL", "NOT SURE": "CANNOT TEST"}
+RESULT_HEADERS = ("result", "pass / fail / not sure", "works / doesn't / not sure")
+
 
 def tally(path):
     section = None
@@ -28,7 +33,7 @@ def tally(path):
             section = m.group(1)
         if re.match(r"^\|\s*#\s*\|", line):
             header = [c.strip().lower() for c in re.split(r"(?<!\\)\|", line)]
-            result_col = header.index("result") if "result" in header else None
+            result_col = next((header.index(h) for h in RESULT_HEADERS if h in header), None)
             continue
         # 3b.1 counts too (2026-10-23: a §3b section's five rows, one of them a FAIL, were
         # skipped without a word because the id had a letter in it)
@@ -54,6 +59,9 @@ def tally(path):
                 if text.startswith(v):
                     verdict = v
                     break
+            for word, v in ALIASES.items():
+                if verdict is None and text.startswith(word):
+                    verdict = v
             if verdict:
                 break
         if verdict is None:

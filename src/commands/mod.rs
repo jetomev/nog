@@ -341,7 +341,7 @@ pub fn install(packages: &[String], yes: bool) {
                     &not_found_lines(&missing, &["the repositories", "the AUR"], &[]));
                 end(status.code().unwrap_or(1));
             }
-            stopped_installing(&pacman_names, status.code(), if yes { "pacman" } else { helper_name });
+            stopped_installing(&pacman_names, status.code(), if yes { "pacman" } else { helper_name }, &[]);
         }
         done.extend(pacman_names.iter().map(|p| bare_name(p).to_string()));
     }
@@ -924,6 +924,41 @@ fn exists_anywhere(name: &str, helper: Option<crate::aur::Helper>) -> bool {
     }
 }
 
+/// v2.1.5 (F-28, #64): the exact pins that stop installing `what`: each asked
+/// package's version (a package file's own, else the package lists') against
+/// every installed package's needs. Empty when nothing pins them (or the
+/// databases cannot be read).
+fn install_pins(what: &[String], files: &[(String, String)]) -> Vec<holds::Pin> {
+    let lists = sync_db::load_packages();
+    let installed: HashMap<String, Vec<String>> = local_db::load_installed()
+        .into_iter()
+        .map(|(n, d)| (n, d.depends))
+        .collect();
+    what.iter()
+        .filter_map(|n| {
+            files.iter().find(|(f, _)| f == n).map(|(_, v)| v.clone())
+                .or_else(|| lists.get(n).and_then(|d| d.version.clone()))
+                .map(|v| (n, v))
+        })
+        .flat_map(|(n, v)| holds::exact_pins(n, &v, &installed))
+        .collect()
+}
+
+/// v2.1.5 (F-28, #64): the words for an exact pin. Pure. `true` beside a pin
+/// means the holder has an update of its own pending, so both move together.
+fn pin_lines(pins: &[(holds::Pin, bool)]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (p, holder_pending) in pins {
+        lines.push(format!("{} is held at {} by {}, which needs exactly that version.", p.package, p.needed, p.holder));
+        if *holder_pending {
+            lines.push(format!("  This is on purpose: the new {} moves together with {}'s own update.", p.package, p.holder));
+        } else {
+            lines.push(format!("  This is on purpose: the new {} waits until {} is rebuilt for it.", p.package, p.holder));
+        }
+    }
+    lines
+}
+
 /// v1.6.1 (F-9, #43): the words for names found nowhere. Pure. `looked` is
 /// where the chain looked, in order ("the repositories", "the AUR", "Flatpak",
 /// "Snap"); `skipped` says why a source was not looked in (v1.9.0).
@@ -943,7 +978,16 @@ fn not_found_lines(missing: &[String], looked: &[&str], skipped: &[String]) -> V
 
 /// v1.5.8 (F-6 #38, F-7 #39): the install was declined or failed. pacman's
 /// exit status cannot tell the two apart, so say both.
-fn stopped_installing(what: &[String], code: Option<i32>, tool: &str) -> ! {
+fn stopped_installing(what: &[String], code: Option<i32>, tool: &str, files: &[(String, String)]) -> ! {
+    // v2.1.5 (F-28, #64): nobody answered no when an installed package needs
+    // the old version exactly; pacman refused, and `nog update` would too.
+    let pins = install_pins(what, files);
+    if !pins.is_empty() {
+        let mut lines = pin_lines(&pins.into_iter().map(|p| (p, false)).collect::<Vec<_>>());
+        lines.push("Nothing was changed by this install.".to_string());
+        enotice(C_PEACH, &format!("Not installed: {}", what.join(" ")), &lines);
+        end(code.unwrap_or(1));
+    }
     let mut lines = vec![
         format!("{} stopped (status {}): you answered no, or it hit a problem shown above.",
             tool, code.unwrap_or(-1)),
@@ -1065,11 +1109,13 @@ fn install_files(files: &[String], tm: &TierManager, yes: bool) {
     // v1.5.8 (F-7, #39): one notice for the whole request, like a named install.
     let mut lines = Vec::new();
     let mut names = Vec::new();
+    let mut versions: Vec<(String, String)> = Vec::new();
     for f in files {
         match pacman::file_identity(f) {
             Some((name, version)) => {
                 let tier = tm.classify(&name);
                 lines.push(format!("{} {} is {} — from the file {}", name, version, tier, f));
+                versions.push((name.clone(), version.clone()));
                 names.push(name);
             }
             None => {
@@ -1086,7 +1132,7 @@ fn install_files(files: &[String], tm: &TierManager, yes: bool) {
     let status = pacman::install_files(files, yes);
     crate::events::finished("install", &label, status.success(), "");
     if !status.success() {
-        stopped_installing(&names, status.code(), "pacman");
+        stopped_installing(&names, status.code(), "pacman", &versions);
     }
 }
 
@@ -1605,6 +1651,116 @@ enum HeldReason {
     /// v2.0.0 (#5): built after a held linchpin's new series (glibc 2.45,
     /// gcc-libs 16) and so probably linked against it; released with it.
     BuiltAfter(String),
+    /// v2.1.5 (F-33, #70): `blocked by` a package with no update of its own that
+    /// nothing installed uses (see `holds::unused_blockers`). Same hold as a
+    /// blocking `CoupledTo`; the note says how to free it.
+    BlockedByUnused(String),
+}
+
+/// v2.1.5 (F-34, #71): how the coupling fixpoint ended.
+#[derive(Debug, PartialEq)]
+struct Settled {
+    passes: usize,
+    converged: bool,
+    /// Packages that changed bucket in the last two passes (sorted), when it
+    /// did not converge; empty otherwise.
+    moving: Vec<String>,
+}
+
+/// v2.1.5 (F-34, #71): may `--promote` pull this held partner along?
+///
+/// Only a hold that is about *time* (the tier window, the safety wait, newer
+/// builds arriving, a linchpin's series) is what promoting overrides. A partner
+/// you locked, kept back or must sign off is never pulled (before 2.1.4 a locked
+/// package could be pulled in by promoting its partner). A partner held *by a
+/// coupling rule* is not pulled either: it is held because something it needs
+/// can't move, so pulling it only sends it back next pass. That trade, pulled
+/// in one pass and demoted the next, is what kept the 2026-11-27 promote run
+/// from settling for 16 passes.
+fn pullable(reason: &HeldReason) -> bool {
+    matches!(
+        reason,
+        HeldReason::Window | HeldReason::Waiting(_) | HeldReason::SafetyWait(_) | HeldReason::BuiltAfter(_)
+    )
+}
+
+/// The coupling fixpoint (#11), as a function so tests can drive it with
+/// made-up rules (v2.1.5, F-34 #71). `demote` is the rule chain: given the
+/// buckets, which Ready packages must wait for which partner.
+///
+/// Each pass either pulls promoted packages' partners into Ready (v1.6.0, #7) or
+/// demotes. A package demoted by coupling is never pulled back (see `pullable`),
+/// so every package moves Held → Ready at most once and Ready → Held at most
+/// once: it settles within twice the number of packages. `max_passes` stays as a
+/// guard; reaching it is a bug, and `moving` names what kept trading places.
+fn settle_coupling<F>(
+    ready: &mut Vec<(PendingUpdate, Tier, ReadyReason)>,
+    held: &mut Vec<(PendingUpdate, Tier, u64, HeldReason)>,
+    promoted: &mut std::collections::HashSet<String>,
+    keep: &[String],
+    max_passes: usize,
+    mut demote: F,
+) -> Settled
+where
+    F: FnMut(&[(PendingUpdate, Tier, ReadyReason)], &[(PendingUpdate, Tier, u64, HeldReason)]) -> Vec<(String, String)>,
+{
+    let mut passes = 0;
+    let mut history: Vec<Vec<String>> = Vec::new();
+    loop {
+        let demotions = demote(ready, held);
+        if demotions.is_empty() {
+            return Settled { passes, converged: true, moving: Vec::new() };
+        }
+        let mut moved: Vec<String> = Vec::new();
+
+        // v1.6.0 (#7): a promoted package isn't pulled back to wait for its
+        // partner; the partner is promoted with it — unless you kept the
+        // partner back, its hold isn't about time, or it has no update to move
+        // with (then it's blocked).
+        let mut pulled = false;
+        for (name, partner) in &demotions {
+            if !promoted.contains(name) || keep.contains(partner) {
+                continue;
+            }
+            if let Some(pos) = held.iter().position(|(u, _, _, r)| &u.name == partner && pullable(r)) {
+                let (u, t, _, _) = held.remove(pos);
+                promoted.insert(u.name.clone());
+                moved.push(u.name.clone());
+                ready.push((u, t, ReadyReason::Promoted(Some(name.clone()))));
+                pulled = true;
+            }
+        }
+        if !pulled {
+            let mut kept: Vec<(PendingUpdate, Tier, ReadyReason)> = Vec::new();
+            for entry in ready.drain(..) {
+                let (upd, tier, _) = &entry;
+                match demotions.iter().find(|(name, _)| name == &upd.name) {
+                    Some((_, partner)) => {
+                        // Inherit the partner's remaining days so both rows show
+                        // the same countdown and clear together.
+                        let remaining = held
+                            .iter()
+                            .find(|(u, _, _, _)| &u.name == partner)
+                            .map(|(_, _, r, _)| *r)
+                            .unwrap_or(0);
+                        moved.push(upd.name.clone());
+                        held.push((upd.clone(), tier.clone(), remaining, HeldReason::CoupledTo(partner.clone())));
+                    }
+                    None => kept.push(entry),
+                }
+            }
+            *ready = kept;
+        }
+
+        passes += 1;
+        history.push(moved);
+        if passes >= max_passes {
+            let mut moving: Vec<String> = history.iter().rev().take(2).flatten().cloned().collect();
+            moving.sort();
+            moving.dedup();
+            return Settled { passes, converged: false, moving };
+        }
+    }
 }
 
 /// v1.5.6 (#31): the keyring packages. Holding them back is itself the
@@ -1640,7 +1796,13 @@ fn update_yes() -> bool {
 
 pub fn update(realign: bool, yes: bool) {
     UPDATE_YES.store(yes, std::sync::atomic::Ordering::SeqCst);
-    match run_update(realign) {
+    let ended = run_update(realign);
+    // v2.1.5 (F-36, #66): after a run that went ahead, say so if nog's own settings
+    // have a new default parked beside them (.pacnew) or a saved old copy (.pacsave).
+    if matches!(ended, UpdateEnd::Done | UpdateEnd::Incomplete) {
+        print_own_parked();
+    }
+    match ended {
         UpdateEnd::Failed(code) => end(code),
         UpdateEnd::Incomplete => end(INCOMPLETE),
         UpdateEnd::Done | UpdateEnd::Stopped => {}
@@ -1797,6 +1959,13 @@ pub fn end(code: i32) -> ! {
 /// a heading that stands out in a fast-moving screen, the explanation
 /// indented under it. Every message goes through here so the form cannot
 /// drift one message at a time. Callers print nothing blank around it.
+/// v2.1.5 (F-36, #66): one notice per parked copy of nog's own settings.
+fn print_own_parked() {
+    for (title, lines) in crate::own_pacnew::notices() {
+        notice(C_BLUE, title, &lines);
+    }
+}
+
 fn notice(colour: &str, heading: &str, lines: &[String]) {
     println!("{}", format_notice(colour, heading, lines));
 }
@@ -1814,6 +1983,26 @@ fn format_notice(colour: &str, heading: &str, lines: &[String]) -> String {
         out.push_str(&format!("    {}\n", l));
     }
     out
+}
+
+/// v2.1.5 (F-29, #65): the words for a stop on a missing or empty list. Pure.
+fn list_gap_lines(gaps: &[sync_db::ListGap]) -> Vec<String> {
+    let mut lines: Vec<String> = gaps.iter().map(|g| {
+        let what = match g.what {
+            "missing" => "did not arrive",
+            "unreadable" => "arrived broken",
+            _ => "arrived empty",
+        };
+        match &g.mirror {
+            Some(m) => format!("The list for [{}] {} (first mirror: {}).", g.repo, what, m),
+            None => format!("The list for [{}] {}.", g.repo, what),
+        }
+    }).collect();
+    lines.push("A plan made without it would miss every package in it, and nog cannot hold".into());
+    lines.push("what it cannot see, so nothing was planned and nothing was changed.".into());
+    lines.push("This is usually the mirror, not your computer: try again in a while, or move".into());
+    lines.push("that mirror lower in /etc/pacman.d/mirrorlist.".into());
+    lines
 }
 
 /// v1.5.7 (F-2, #34): checkupdates needs fakeroot, which pacman-contrib only
@@ -1874,6 +2063,20 @@ fn run_update(realign: bool) -> UpdateEnd {
         }
     };
     let official_count = pending.len();
+
+    // v2.1.5 (F-29, #65): read the lists that produced this list straight away
+    // and stop if any repository's came back missing or empty. On 2026-10-29 a
+    // mirror served a 0-byte extra.db and nog planned two days from the rest:
+    // every [extra] package was invisible, so none could be held, and it could
+    // as easily have said "up to date". Checked before that shortcut.
+    let fresh = match sync_db::load_fresh_packages_checked() {
+        Some((_, gaps)) if !gaps.is_empty() => {
+            enotice(C_RED, "Stopped: a package list came back empty", &list_gap_lines(&gaps));
+            return UpdateEnd::Failed(1);
+        }
+        Some((p, _)) => Some(p),
+        None => None,
+    };
 
     // Fold AUR pending upgrades into the same list when a helper is configured.
     // We track which names came from AUR so we can look up their build dates
@@ -1994,7 +2197,7 @@ fn run_update(realign: bool) -> UpdateEnd {
     // builddate (years old in the worst case) and waved it through its window
     // — the 2026-07-06 finding: all 14 "Ready" packages that day were 1-4
     // days old and belonged in Held.
-    let mut packages = match sync_db::load_fresh_packages() {
+    let mut packages = match fresh {
         Some(p) => p,
         None => {
             eprintln!("nog: warning — checkupdates DB not found; using the system sync DB.");
@@ -2320,11 +2523,15 @@ fn run_update(realign: bool) -> UpdateEnd {
     // was computed from. The v1.0.6 code demoted `libelf` for its lib32 partner
     // and never revisited `elfutils`, which shares libelf's pkgbase. Iterating to
     // a fixpoint makes every rule transitive, including any added later.
+    // v2.1.5 (F-28, #64): exact pins that hold a package, said in words under the tables.
+    let pin_notes: Vec<(holds::Pin, bool)>;
     {
-        // Ready only ever shrinks, so this must converge; the cap turns "must"
-        // into something the code actually enforces rather than assumes.
-        const MAX_PASSES: usize = 16;
-        let mut passes = 0;
+        // v2.1.5 (F-34, #71): each package moves Held → Ready at most once (a
+        // promote pull) and Ready → Held at most once (a coupling demotion,
+        // never pulled back), so this settles within 2 × packages + 1 passes.
+        // The cap turns that "must" into something the code enforces; it was a
+        // flat 16 before, which a long promote chain could use up honestly.
+        let max_passes = (2 * (ready.len() + held.len()) + 2).max(16);
 
         // v1.3.1 (issue #13): the soname rule reads the dependency graph, which
         // lives in the *local* database — what is installed — rather than the
@@ -2443,91 +2650,92 @@ fn run_update(realign: bool) -> UpdateEnd {
             data
         };
 
-        loop {
-            let to_coupling = |name: &str, upd: &PendingUpdate, remaining: u64| holds::CouplingPkg {
-                name: name.to_string(),
-                old_version: upd.old_version.clone(),
-                new_version: upd.new_version.clone(),
-                pkgbase: packages.get(name).and_then(|d| d.pkgbase.clone()),
-                remaining,
-            };
-            let ready_pkgs: Vec<holds::CouplingPkg> = ready
-                .iter()
-                .map(|(u, _, _)| to_coupling(&u.name, u, 0))
-                .collect();
-            let held_pkgs: Vec<holds::CouplingPkg> = held
-                .iter()
-                .map(|(u, _, r, _)| to_coupling(&u.name, u, *r))
-                .collect();
+        let to_coupling = |name: &str, upd: &PendingUpdate, remaining: u64| holds::CouplingPkg {
+            name: name.to_string(),
+            old_version: upd.old_version.clone(),
+            new_version: upd.new_version.clone(),
+            pkgbase: packages.get(name).and_then(|d| d.pkgbase.clone()),
+            remaining,
+        };
+        let settled = settle_coupling(&mut ready, &mut held, &mut promoted, &keep, max_passes, |ready, held| {
+            let ready_pkgs: Vec<holds::CouplingPkg> =
+                ready.iter().map(|(u, _, _)| to_coupling(&u.name, u, 0)).collect();
+            let held_pkgs: Vec<holds::CouplingPkg> =
+                held.iter().map(|(u, _, r, _)| to_coupling(&u.name, u, *r)).collect();
+            holds::coupling_demotions(&ready_pkgs, &held_pkgs, &soname_data)
+        });
+        if !settled.converged {
+            // Reaching this means a rule is oscillating rather than settling.
+            // Stop with the buckets as they stand — over-holding is the safe
+            // direction — but say so, and (v2.1.5, F-34 #71) say WHICH packages
+            // kept changing bucket, so the report names the rule.
+            eprintln!(
+                "{}nog: coupling did not converge after {} passes; \
+                 proceeding with the current plan.{}",
+                C_SUBTEXT, settled.passes, C_RESET
+            );
+            eprintln!(
+                "{}     Still moving in the last two passes: {}{}",
+                C_SUBTEXT,
+                settled.moving.join(", "),
+                C_RESET
+            );
+            eprintln!(
+                "{}     Please report this at https://github.com/jetomev/nog/issues{}",
+                C_SUBTEXT, C_RESET
+            );
+        }
 
-            let demotions = holds::coupling_demotions(&ready_pkgs, &held_pkgs, &soname_data);
-            if demotions.is_empty() {
-                break;
-            }
+        // v2.1.5 (F-28, #64): which holds are exact pins, and whether the holder
+        // has an update of its own on the way.
+        pin_notes = held
+            .iter()
+            .filter_map(|(u, _, _, r)| match r {
+                HeldReason::CoupledTo(p) => holds::exact_pins(&u.name, &u.new_version, &soname_data.installed_depends)
+                    .into_iter()
+                    .find(|pin| &pin.holder == p),
+                _ => None,
+            })
+            .map(|pin| {
+                let pending = held.iter().any(|(u, _, _, _)| u.name == pin.holder);
+                (pin, pending)
+            })
+            .collect();
+    }
 
-            // v1.6.0 (#7): a promoted package isn't pulled back to wait for its
-            // partner; the partner is promoted with it — unless you kept the
-            // partner back, or it has no update to move with (then it's blocked).
-            let mut pulled = false;
-            for (name, partner) in &demotions {
-                if !promoted.contains(name) || keep.contains(partner) {
-                    continue;
-                }
-                if let Some(pos) = held.iter().position(|(u, _, _, _)| &u.name == partner) {
-                    let (u, t, _, _) = held.remove(pos);
-                    promoted.insert(u.name.clone());
-                    ready.push((u, t, ReadyReason::Promoted(Some(name.clone()))));
-                    pulled = true;
-                }
-            }
-            if pulled {
-                passes += 1;
-                if passes < MAX_PASSES {
-                    continue;
-                }
-            }
-
-            let mut kept: Vec<(PendingUpdate, Tier, ReadyReason)> = Vec::new();
-            for entry in ready.drain(..) {
-                let (upd, tier, _) = &entry;
-                match demotions.iter().find(|(name, _)| name == &upd.name) {
-                    Some((_, partner)) => {
-                        // Inherit the partner's remaining days so both rows show
-                        // the same countdown and clear together.
-                        let remaining = held
-                            .iter()
-                            .find(|(u, _, _, _)| &u.name == partner)
-                            .map(|(_, _, r, _)| *r)
-                            .unwrap_or(0);
-                        held.push((
-                            upd.clone(),
-                            tier.clone(),
-                            remaining,
-                            HeldReason::CoupledTo(partner.clone()),
-                        ));
+    // v2.1.5 (F-33, #70): a `blocked by` whose blocker has no update of its own
+    // and that nothing installed uses never lifts by itself. Say so, and how to
+    // free it; never remove anything here. Reads only when such a row exists.
+    {
+        let pending_names: std::collections::HashSet<&str> = ready.iter().map(|(u, _, _)| u.name.as_str())
+            .chain(held.iter().map(|(u, _, _, _)| u.name.as_str()))
+            .collect();
+        let mut blockers: Vec<String> = held.iter()
+            .filter_map(|(_, _, rem, why)| match why {
+                HeldReason::CoupledTo(p) if *rem == 0 && !pending_names.contains(p.as_str()) => Some(p.clone()),
+                _ => None,
+            })
+            .collect();
+        blockers.sort();
+        blockers.dedup();
+        if !blockers.is_empty() {
+            let installed = local_db::load_installed();
+            let names: Vec<&str> = blockers.iter().map(String::as_str).collect();
+            let shipped = local_db::library_files(&names);
+            let mut libs: Vec<String> = shipped.values().flatten().cloned().collect();
+            libs.sort();
+            libs.dedup();
+            let linked_by = if libs.is_empty() { HashMap::new() } else { local_db::scan_linkage(&libs).linked_by };
+            let unused = holds::unused_blockers(&blockers, &installed, &shipped, &linked_by);
+            for (_, _, rem, why) in held.iter_mut() {
+                if let HeldReason::CoupledTo(p) = why {
+                    if *rem == 0 && unused.contains(p) {
+                        *why = HeldReason::BlockedByUnused(p.clone());
                     }
-                    None => kept.push(entry),
                 }
-            }
-            ready = kept;
-
-            passes += 1;
-            if passes >= MAX_PASSES {
-                // Reaching this means a rule is oscillating rather than settling.
-                // Stop with the buckets as they stand — over-holding is the safe
-                // direction — but say so, because it is a bug in a rule.
-                eprintln!(
-                    "{}nog: coupling did not converge after {} passes; \
-                     proceeding with the current plan.{}",
-                    C_SUBTEXT, MAX_PASSES, C_RESET
-                );
-                eprintln!(
-                    "{}     Please report this at https://github.com/jetomev/nog/issues{}",
-                    C_SUBTEXT, C_RESET
-                );
-                break;
             }
         }
+
     }
 
     // v1.5.6 (#31): no coupling rule may hold the keys back either.
@@ -2558,7 +2766,7 @@ fn run_update(realign: bool) -> UpdateEnd {
     if named {
         let held_view: Vec<(&str, String, Option<&str>)> = held.iter()
             .map(|(u, _, r, why)| (u.name.as_str(), held_note(*r, why),
-                match why { HeldReason::CoupledTo(p) => Some(p.as_str()), _ => None }))
+                match why { HeldReason::CoupledTo(p) | HeldReason::BlockedByUnused(p) => Some(p.as_str()), _ => None }))
             .collect();
         let pending_names: Vec<&str> = ready.iter().map(|(u, _, _)| u.name.as_str())
             .chain(unknown.iter().map(|(u, _)| u.name.as_str()))
@@ -2599,6 +2807,14 @@ fn run_update(realign: bool) -> UpdateEnd {
         println!();
         print!("{}", format_summary(&rows, true));
         print_buckets(&ready, &held, &unknown, &labels);
+        let freeing = unused_blocker_lines(&held);
+        if !freeing.is_empty() {
+            println!();
+            notice(C_BLUE, "Held by a package nothing uses", &freeing);
+        }
+        if !pin_notes.is_empty() {
+            notice(C_BLUE, "Held on purpose by another package", &pin_lines(&pin_notes));
+        }
     }
     let _ = (&flatpak_names, &snap_names);
 
@@ -3414,10 +3630,16 @@ fn plan_json(
         v["ready_on"] = match r {
             HeldReason::ManualSignoff | HeldReason::KeptBack | HeldReason::Locked => json!(null),
             HeldReason::CoupledTo(_) if *rem == 0 => json!(null),
+            HeldReason::BlockedByUnused(_) => json!(null),
             _ => json!(now + rem * 86_400),
         };
         v["kept_back"] = json!(matches!(r, HeldReason::KeptBack));
-        v["coupled_to"] = match r { HeldReason::CoupledTo(p) | HeldReason::BuiltAfter(p) => json!(p), _ => json!(null) };
+        v["coupled_to"] = match r {
+            HeldReason::CoupledTo(p) | HeldReason::BuiltAfter(p) | HeldReason::BlockedByUnused(p) => json!(p),
+            _ => json!(null),
+        };
+        // v2.1.5 (F-33, #70): the blocker is a package nothing installed uses.
+        v["blocker_unused"] = json!(matches!(r, HeldReason::BlockedByUnused(_)));
         v["locked"] = json!(matches!(r, HeldReason::Locked));
         v
     }).collect();
@@ -3471,6 +3693,30 @@ fn named_problems(only: &[String], pending: &[&str], held: &[(&str, String, Opti
     out
 }
 
+/// v2.1.5 (F-33, #70): under the tables, one line per blocker nothing uses:
+/// what it holds, and the one remove that frees it. nog removes nothing itself.
+fn unused_blocker_lines(held: &[(PendingUpdate, Tier, u64, HeldReason)]) -> Vec<String> {
+    let mut by_blocker: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
+    for (u, _, _, why) in held {
+        if let HeldReason::BlockedByUnused(p) = why {
+            by_blocker.entry(p.as_str()).or_default().push(u.name.as_str());
+        }
+    }
+    let mut lines = Vec::new();
+    for (blocker, waiting) in by_blocker {
+        let mut waiting = waiting;
+        waiting.sort_unstable();
+        lines.push(format!(
+            "{} waits on {}, which nothing installed uses: `nog remove {}` frees it.",
+            waiting.join(", "), blocker, blocker
+        ));
+    }
+    if !lines.is_empty() {
+        lines.push("nog removes nothing by itself; that one is your call.".to_string());
+    }
+    lines
+}
+
 fn held_note(remaining: u64, reason: &HeldReason) -> String {
     match reason {
         HeldReason::KeptBack => "kept back by you".to_string(),
@@ -3495,6 +3741,8 @@ fn held_note(remaining: u64, reason: &HeldReason) -> String {
             1 => format!("1 day · coupled to {}", partner),
             n => format!("{} days · coupled to {}", n, partner),
         },
+        HeldReason::BlockedByUnused(partner) =>
+            format!("blocked by {}, which nothing installed uses · `nog remove {}` frees it", partner, partner),
         HeldReason::Window => match remaining {
             1 => "1 day remaining".to_string(),
             n => format!("{} days remaining", n),
@@ -3923,6 +4171,29 @@ fn write_run_log(
 #[cfg(test)]
 mod output_tests {
     use super::*;
+
+    #[test]
+    fn an_empty_list_stop_names_the_repo_and_the_mirror() {
+        let gaps = vec![
+            sync_db::ListGap { repo: "extra".into(), what: "empty", mirror: Some("us.mirrors.cicku.me".into()) },
+            sync_db::ListGap { repo: "multilib".into(), what: "missing", mirror: None },
+        ];
+        let text = list_gap_lines(&gaps).join("\n");
+        assert!(text.contains("The list for [extra] arrived empty (first mirror: us.mirrors.cicku.me)."), "{text}");
+        assert!(text.contains("The list for [multilib] did not arrive."), "{text}");
+        assert!(text.contains("nothing was changed"), "{text}");
+    }
+
+    #[test]
+    fn a_pin_reads_as_on_purpose_and_names_what_unblocks_it() {
+        let pin = holds::Pin { package: "sway".into(), needed: "1:1.12".into(), holder: "sway-hypeforge".into() };
+        let text = pin_lines(&[(pin.clone(), false)]).join("\n");
+        assert!(text.contains("sway is held at 1:1.12 by sway-hypeforge, which needs exactly that version."), "{text}");
+        assert!(text.contains("waits until sway-hypeforge is rebuilt for it"), "{text}");
+        assert!(!text.contains("answered no"), "{text}");
+        let text = pin_lines(&[(pin, true)]).join("\n");
+        assert!(text.contains("moves together with sway-hypeforge's own update"), "{text}");
+    }
 
     // ---- v2.1.0: nog update --yes (F-20 #56), the password reason (F-21), incomplete (F-22) ----
 
@@ -4638,6 +4909,128 @@ mod output_tests {
         assert_eq!(note, "blocked by some-aur-pkg");
         assert!(!note.starts_with(|c: char| c.is_ascii_digit()));
         assert!(!note.contains("day"));
+    }
+
+
+    // v2.1.5 (F-34, #71): the coupling fixpoint, driven with made-up rules.
+    // `rules` are (package, needs): the package must wait while what it needs
+    // is still held — the shape of every real coupling rule.
+    fn rule_chain(rules: &'static [(&'static str, &'static str)])
+        -> impl FnMut(&[(PendingUpdate, Tier, ReadyReason)], &[(PendingUpdate, Tier, u64, HeldReason)]) -> Vec<(String, String)>
+    {
+        move |ready, held| {
+            rules.iter()
+                .filter(|(a, b)| ready.iter().any(|(u, _, _)| u.name == *a) && held.iter().any(|(u, _, _, _)| u.name == *b))
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect()
+        }
+    }
+
+    fn promoted_ready(name: &str) -> (PendingUpdate, Tier, ReadyReason) {
+        (upd(name, Source::Pacman), Tier::Two, ReadyReason::Promoted(None))
+    }
+
+    fn held_for(name: &str, reason: HeldReason) -> (PendingUpdate, Tier, u64, HeldReason) {
+        (upd(name, Source::Pacman), Tier::Two, 3, reason)
+    }
+
+    fn names_ready(ready: &[(PendingUpdate, Tier, ReadyReason)]) -> Vec<String> {
+        let mut v: Vec<String> = ready.iter().map(|(u, _, _)| u.name.clone()).collect();
+        v.sort();
+        v
+    }
+
+    /// A short label for a hold, so tests can compare without the type
+    /// needing Debug or PartialEq.
+    fn reason_of(held: &[(PendingUpdate, Tier, u64, HeldReason)], name: &str) -> Option<String> {
+        held.iter().find(|(u, _, _, _)| u.name == name).map(|(_, _, _, r)| match r {
+            HeldReason::Window => "window".to_string(),
+            HeldReason::Waiting(_) => "waiting".to_string(),
+            HeldReason::SafetyWait(_) => "safety-wait".to_string(),
+            HeldReason::ManualSignoff => "signoff".to_string(),
+            HeldReason::CoupledTo(p) => format!("coupled:{}", p),
+            HeldReason::KeptBack => "kept".to_string(),
+            HeldReason::Locked => "locked".to_string(),
+            HeldReason::BuiltAfter(p) => format!("built-after:{}", p),
+            HeldReason::BlockedByUnused(p) => format!("blocked-unused:{}", p),
+        })
+    }
+
+    #[test]
+    fn the_promote_trade_that_never_settled_now_settles() {
+        // Before 2.1.4: y waits on p (kept back) and is demoted; z is promoted
+        // and needs y, so y was pulled back to Ready; then demoted again; and so
+        // on until the 16-pass cap. Now y, held by coupling, is not pulled: z
+        // waits with it, and the plan settles in two passes.
+        let mut ready = vec![promoted_ready("y"), promoted_ready("z")];
+        let mut held = vec![held_for("p", HeldReason::Window)];
+        let mut promoted: std::collections::HashSet<String> = ["y", "z"].iter().map(|s| s.to_string()).collect();
+        let keep = vec!["p".to_string()];
+        let out = settle_coupling(&mut ready, &mut held, &mut promoted, &keep, 16,
+                                  rule_chain(&[("y", "p"), ("z", "y")]));
+        assert_eq!(out, Settled { passes: 2, converged: true, moving: Vec::new() });
+        assert!(ready.is_empty());
+        assert_eq!(reason_of(&held, "y"), Some("coupled:p".to_string()));
+        assert_eq!(reason_of(&held, "z"), Some("coupled:y".to_string()));
+    }
+
+    #[test]
+    fn promoting_never_pulls_a_locked_or_signoff_partner() {
+        for (reason, label) in [(HeldReason::Locked, "locked"), (HeldReason::ManualSignoff, "signoff"), (HeldReason::KeptBack, "kept")] {
+            let mut ready = vec![promoted_ready("app")];
+            let mut held = vec![held_for("lib", reason)];
+            let mut promoted: std::collections::HashSet<String> = ["app".to_string()].into_iter().collect();
+            let out = settle_coupling(&mut ready, &mut held, &mut promoted, &[], 16,
+                                      rule_chain(&[("app", "lib")]));
+            assert!(out.converged, "{}", label);
+            assert!(ready.is_empty(), "{}: app should wait, not drag lib along", label);
+            assert_eq!(reason_of(&held, "lib"), Some(label.to_string()), "lib keeps its own hold");
+            assert_eq!(reason_of(&held, "app"), Some("coupled:lib".to_string()));
+        }
+    }
+
+    #[test]
+    fn promoting_still_pulls_a_partner_that_is_only_waiting_out_its_window() {
+        // v1.6.0 (#7) behaviour kept: a time hold is what promote overrides.
+        let mut ready = vec![promoted_ready("app")];
+        let mut held = vec![held_for("lib", HeldReason::Window)];
+        let mut promoted: std::collections::HashSet<String> = ["app".to_string()].into_iter().collect();
+        let out = settle_coupling(&mut ready, &mut held, &mut promoted, &[], 16,
+                                  rule_chain(&[("app", "lib")]));
+        assert_eq!(out, Settled { passes: 1, converged: true, moving: Vec::new() });
+        assert_eq!(names_ready(&ready), vec!["app", "lib"]);
+        assert!(held.is_empty());
+    }
+
+    #[test]
+    fn when_it_gives_up_it_names_what_kept_moving() {
+        // The cap is a guard for a future rule bug; when it trips, the warning
+        // must name packages (#71: it used to name none).
+        let mut ready = vec![promoted_ready("y"), promoted_ready("z")];
+        let mut held = vec![held_for("p", HeldReason::Window)];
+        let mut promoted: std::collections::HashSet<String> = ["y", "z"].iter().map(|s| s.to_string()).collect();
+        let keep = vec!["p".to_string()];
+        let out = settle_coupling(&mut ready, &mut held, &mut promoted, &keep, 1,
+                                  rule_chain(&[("y", "p"), ("z", "y")]));
+        assert_eq!(out, Settled { passes: 1, converged: false, moving: vec!["y".to_string()] });
+    }
+
+    #[test]
+    fn an_unused_blocker_reads_how_to_free_it_in_the_row_and_under_the_tables() {
+        // v2.1.5 (F-33, #70): gumbo-parser held 38 days by litehtml0.9.
+        let reason = HeldReason::BlockedByUnused("litehtml0.9".into());
+        assert_eq!(held_note(0, &reason),
+                   "blocked by litehtml0.9, which nothing installed uses · `nog remove litehtml0.9` frees it");
+        let held = vec![(upd("gumbo-parser", Source::Pacman), Tier::Two, 0, reason),
+                        (upd("vim", Source::Pacman), Tier::Two, 3, HeldReason::Window)];
+        assert_eq!(unused_blocker_lines(&held), vec![
+            "gumbo-parser waits on litehtml0.9, which nothing installed uses: `nog remove litehtml0.9` frees it.".to_string(),
+            "nog removes nothing by itself; that one is your call.".to_string(),
+        ]);
+        // an ordinary block says nothing extra
+        let plain = vec![(upd("gumbo-parser", Source::Pacman), Tier::Two, 0, HeldReason::CoupledTo("some-aur-pkg".into()))];
+        assert!(unused_blocker_lines(&plain).is_empty());
+        assert_eq!(held_note(0, &HeldReason::CoupledTo("some-aur-pkg".into())), "blocked by some-aur-pkg");
     }
 }
 

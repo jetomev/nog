@@ -101,29 +101,6 @@ pub fn load_build_dates() -> HashMap<String, u64> {
         .collect()
 }
 
-/// Load package metadata from the sync DBs `checkupdates` just refreshed.
-///
-/// `checkupdates` (pacman-contrib) syncs the enabled repos into a private
-/// dbpath — `$CHECKUPDATES_DB`, defaulting to `${TMPDIR:-/tmp}/checkup-db-<uid>/`
-/// — as an unprivileged user, then diffs against the local DB. That private
-/// copy is the database snapshot that PRODUCED the pending-update list, while
-/// `/var/lib/pacman/sync` only refreshes when root syncs — for `nog update`,
-/// during the handoff AFTER hold evaluation. Hold windows must be dated from
-/// the same snapshot as the candidates (the 2026-07-06 stale-DB finding), so
-/// `nog update` prefers this loader and falls back to `load_packages` only
-/// when the directory is missing.
-///
-/// Returns `None` when the checkupdates dbpath (or its `sync/` subdir)
-/// doesn't exist. Not cached — called at most once per `nog update`, right
-/// after `checkupdates` has refreshed the directory.
-pub fn load_fresh_packages() -> Option<HashMap<String, PackageDesc>> {
-    let dir = checkupdates_sync_dir()?;
-    if !dir.is_dir() {
-        return None;
-    }
-    Some(walk_repos_in(&dir))
-}
-
 /// Resolve the `sync/` subdir of checkupdates' private dbpath, mirroring the
 /// resolution in the checkupdates script itself: `$CHECKUPDATES_DB` if set,
 /// else `${TMPDIR:-/tmp}/checkup-db-<uid>`.
@@ -154,8 +131,108 @@ fn walk_all_repos() -> HashMap<String, PackageDesc> {
 }
 
 fn walk_repos_in(sync_dir: &Path) -> HashMap<String, PackageDesc> {
-    let mut pkgs: HashMap<String, PackageDesc> = HashMap::new();
+    walk_repos_counted(sync_dir).0
+}
 
+/// v2.1.5 (F-29, #65): a repository whose fresh list came back missing, empty
+/// or unreadable. On 2026-10-29 a mirror answered `200 OK` with a 0-byte
+/// `extra.db`; checkupdates kept no list for [extra] and nog planned two days
+/// from core, multilib and chaotic-aur alone. Every [extra] package was
+/// invisible, so none could be held, and the real transaction (pacman's own
+/// lists) broke on nvidia-utils.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListGap {
+    pub repo: String,
+    /// "missing", "empty" or "unreadable".
+    pub what: &'static str,
+    /// The host of the first server pacman.conf names for this repository.
+    pub mirror: Option<String>,
+}
+
+/// Load package metadata from the sync DBs `checkupdates` just refreshed.
+///
+/// `checkupdates` (pacman-contrib) syncs the enabled repos into a private
+/// dbpath — `$CHECKUPDATES_DB`, defaulting to `${TMPDIR:-/tmp}/checkup-db-<uid>/`
+/// — as an unprivileged user, then diffs against the local DB. That private
+/// copy is the database snapshot that PRODUCED the pending-update list, while
+/// `/var/lib/pacman/sync` only refreshes when root syncs — for `nog update`,
+/// during the handoff AFTER hold evaluation. Hold windows must be dated from
+/// the same snapshot as the candidates (the 2026-07-06 stale-DB finding), so
+/// `nog update` prefers this loader and falls back to `load_packages` only
+/// when the directory is missing.
+///
+/// Returns `None` when the checkupdates dbpath (or its `sync/` subdir)
+/// doesn't exist. Not cached — called at most once per `nog update`, right
+/// after `checkupdates` has refreshed the directory.
+///
+/// v2.1.5 (F-29, #65): also returns every enabled repository whose fresh
+/// list is missing, empty or unreadable. `nog update` stops on any gap: a plan
+/// from part of the shelf looks exactly like a calm one.
+pub fn load_fresh_packages_checked() -> Option<(HashMap<String, PackageDesc>, Vec<ListGap>)> {
+    let dir = checkupdates_sync_dir()?;
+    if !dir.is_dir() {
+        return None;
+    }
+    let (pkgs, gaps) = walk_repos_counted(&dir);
+    let conf = fs::read_to_string(PACMAN_CONF).unwrap_or_default();
+    let gaps = gaps.into_iter()
+        .map(|(repo, what)| {
+            let mirror = first_mirror(&conf, &repo, |f| fs::read_to_string(f).ok());
+            ListGap { repo, what, mirror }
+        })
+        .collect();
+    Some((pkgs, gaps))
+}
+
+/// Pure. The host of the first server pacman.conf gives `repo`: a `Server =`
+/// line in its section, or the first `Server =` of a file it `Include`s.
+/// `read` reads an included file (a closure, so tests need no disk).
+pub fn first_mirror(conf: &str, repo: &str, read: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let mut inside = false;
+    for line in conf.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            if inside {
+                break;
+            }
+            inside = &t[1..t.len() - 1] == repo;
+            continue;
+        }
+        if !inside || t.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = t.split_once('=') else { continue };
+        let value = value.trim();
+        match key.trim() {
+            "Server" => return host_of(value),
+            "Include" => {
+                let text = read(value)?;
+                let server = text.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.starts_with('#'))
+                    .filter_map(|l| l.split_once('='))
+                    .find(|(k, _)| k.trim() == "Server")
+                    .map(|(_, v)| v.trim().to_string());
+                if let Some(v) = server {
+                    return host_of(&v);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Pure. `https://us.mirrors.cicku.me/archlinux/$repo/os/$arch` → `us.mirrors.cicku.me`.
+fn host_of(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let host = rest.split('/').next()?.trim();
+    if host.is_empty() { None } else { Some(host.to_string()) }
+}
+
+/// Walk every enabled repository's list in `sync_dir`, and name each one that
+/// is missing, empty (no file, 0 bytes, or no package inside) or unreadable.
+fn walk_repos_counted(sync_dir: &Path) -> (HashMap<String, PackageDesc>, Vec<(String, &'static str)>) {
     let repos = enabled_repos().unwrap_or_else(|e| {
         eprintln!("nog warning: could not read {}: {}", PACMAN_CONF, e);
         eprintln!(
@@ -164,17 +241,33 @@ fn walk_repos_in(sync_dir: &Path) -> HashMap<String, PackageDesc> {
         );
         fallback_repos_from_disk(sync_dir)
     });
+    walk_listed(sync_dir, &repos)
+}
+
+/// The walk itself, over a given list of repositories (tests pass their own).
+fn walk_listed(sync_dir: &Path, repos: &[String]) -> (HashMap<String, PackageDesc>, Vec<(String, &'static str)>) {
+    let mut pkgs: HashMap<String, PackageDesc> = HashMap::new();
+    let mut gaps: Vec<(String, &'static str)> = Vec::new();
 
     for repo in repos {
         let db_path = sync_dir.join(format!("{}.db", repo));
         if !db_path.exists() {
             // Repo is enabled in pacman.conf but we haven't `pacman -Sy`'d yet,
-            // or the file is genuinely missing. Not fatal — just skip it.
+            // or the file is genuinely missing. Not fatal here — the caller
+            // decides (F-29: `nog update` stops on it).
+            gaps.push((repo.clone(), "missing"));
+            continue;
+        }
+        if fs::metadata(&db_path).map(|m| m.len() == 0).unwrap_or(false) {
+            gaps.push((repo.clone(), "empty"));
             continue;
         }
 
         match read_repo(&db_path) {
             Ok(repo_pkgs) => {
+                if repo_pkgs.is_empty() {
+                    gaps.push((repo.clone(), "empty"));
+                }
                 for (name, mut desc) in repo_pkgs {
                     desc.repo = Some(repo.clone());
                     pkgs.entry(name).or_insert(desc);
@@ -185,11 +278,12 @@ fn walk_repos_in(sync_dir: &Path) -> HashMap<String, PackageDesc> {
                     "nog warning: could not read sync DB for '{}': {}",
                     repo, e
                 );
+                gaps.push((repo.clone(), "unreadable"));
             }
         }
     }
 
-    pkgs
+    (pkgs, gaps)
 }
 
 /// v1.5.6 (#30): how long ago the package lists were last refreshed on THIS
@@ -493,6 +587,83 @@ fn parse_desc(contents: &str) -> Option<(String, PackageDesc)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A gzip list holding one package per name (the shape Arch serves).
+    fn write_db(path: &Path, names: &[&str]) {
+        let gz = flate2::write::GzEncoder::new(File::create(path).unwrap(), flate2::Compression::fast());
+        let mut tar = tar::Builder::new(gz);
+        for n in names {
+            let desc = format!("%NAME%\n{n}\n\n%VERSION%\n1.0-1\n\n%BASE%\n{n}\n\n%BUILDDATE%\n1783600000\n");
+            let mut h = tar::Header::new_gnu();
+            h.set_size(desc.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, format!("{n}-1.0-1/desc"), desc.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+    }
+
+    fn repos(names: &[&str]) -> Vec<String> {
+        names.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn an_empty_extra_list_is_named_not_planned_around() {
+        // The 2026-10-29 shape: core and multilib fine, extra served as 0 bytes.
+        let dir = std::env::temp_dir().join(format!("nog-f29-empty-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        write_db(&dir.join("core.db"), &["linux-api-headers"]);
+        fs::write(dir.join("extra.db"), b"").unwrap();
+        write_db(&dir.join("multilib.db"), &["lib32-nvidia-utils"]);
+        let (pkgs, gaps) = walk_listed(&dir, &repos(&["core", "extra", "multilib"]));
+        assert_eq!(gaps, vec![("extra".to_string(), "empty")]);
+        assert!(pkgs.contains_key("lib32-nvidia-utils"), "the others still read");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_or_packageless_list_is_a_gap_too() {
+        // What checkupdates actually left: no extra.db at all. And a list that
+        // opens fine but carries no package is no better.
+        let dir = std::env::temp_dir().join(format!("nog-f29-missing-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        write_db(&dir.join("core.db"), &["glibc"]);
+        write_db(&dir.join("multilib.db"), &[]);
+        fs::write(dir.join("junk.db"), b"<html>not a list</html>").unwrap();
+        let (_, gaps) = walk_listed(&dir, &repos(&["core", "extra", "multilib", "junk"]));
+        assert_eq!(gaps, vec![
+            ("extra".to_string(), "missing"),
+            ("multilib".to_string(), "empty"),
+            ("junk".to_string(), "unreadable"),
+        ]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn full_lists_leave_no_gap() {
+        let dir = std::env::temp_dir().join(format!("nog-f29-full-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        write_db(&dir.join("core.db"), &["glibc"]);
+        write_db(&dir.join("extra.db"), &["nvidia-utils", "linux-zen"]);
+        let (pkgs, gaps) = walk_listed(&dir, &repos(&["core", "extra"]));
+        assert!(gaps.is_empty());
+        assert_eq!(pkgs.len(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_mirror_is_read_from_the_repos_own_server_or_include() {
+        let conf = "[options]\nHoldPkg = pacman\n\n[core]\nInclude = /etc/pacman.d/mirrorlist\n\n\
+[extra]\n# Server = https://old.example/$repo\nInclude = /etc/pacman.d/mirrorlist\n\n\
+[chaotic-aur]\nServer = https://cdn-mirror.chaotic.cx/$repo/$arch\n";
+        let list = "## sorted by reflector\n#Server = https://commented.example/$repo/os/$arch\n\
+Server = https://us.mirrors.cicku.me/archlinux/$repo/os/$arch\nServer = https://mirrors.logal.dev/archlinux/$repo/os/$arch\n";
+        let read = |f: &str| if f == "/etc/pacman.d/mirrorlist" { Some(list.to_string()) } else { None };
+        assert_eq!(first_mirror(conf, "extra", read).as_deref(), Some("us.mirrors.cicku.me"));
+        assert_eq!(first_mirror(conf, "chaotic-aur", read).as_deref(), Some("cdn-mirror.chaotic.cx"));
+        assert_eq!(first_mirror(conf, "multilib", read), None, "a repo not in the file names no mirror");
+        assert_eq!(first_mirror(conf, "core", |_| None), None, "an unreadable include names none, never a guess");
+    }
 
     #[test]
     fn the_newest_record_wins_whoever_wrote_it() {

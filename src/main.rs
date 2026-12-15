@@ -13,6 +13,7 @@ mod history;
 mod elf;
 mod local_db;
 mod machine;
+mod own_pacnew;
 mod pacman;
 mod reboot;
 mod record;
