@@ -9,11 +9,8 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 ---
 
 ## 2026-12-14 · The five fixes already exist (next piece of work)
-- [ ] **One release with the five fixes for #64 #65 #66 #70 #71.** Built 2026-12-02 on branches `fix/f28-…`, `fix/f29-…`, `fix/f33-…`, `fix/f34-…`, `fix/f35-…` (copies in `~/Programs/test-copies/`), tested by Javier 2026-12-04: all steps Pass, except two "Not sure" on F-33 (no real case that night). None is in main. `try/joined` holds all five and merges into main without conflicts (checked 12-14), but that mix is neither built nor tested. Javier's marks are on the single branches, not in `try/joined`
+- [ ] **One release with the five fixes for #64 #65 #66 #70 #71** — combined 2026-12-14 on the local branch `try/five-fixes` (not pushed; built from main, replaces the old `try/joined`). Two merges needed hand work (#64 with #70/#71, #70 with #71): both sides kept, #64's pin notes moved inside the F-34 coupling block. Checked on the desktop, nothing applied: 349 tests + 5 version checks pass, warnings 6, manual clean, no build path; the plan equals installed 2.1.4's (18 Ready / 187 Held, same names and links); the empty-[extra] replay stops and names it. Not seen yet: #64, #70, #71 on a live case (none on this desktop today); the merged build not yet in the VM nor in Javier's hands. Next: version bump + RC per the `nog-release` skill
 - [ ] **F-35 names two things**: the branch for #66 and the shipped fix #72. Give #66 the next free number before it merges
-
-## 2026-12-13 · Room review (Optimization room)
-- [ ] Does KognogOS get its own room? (N10; Javier decides, the Chief of Staff opens it)
 
 ## 2026-12-12 · Leftovers from the Chief of Staff (sorted in the homelab notes)
 - [ ] **D-340: fix every open issue** — F-28 #64, F-29 #65, #66, F-33 #70, F-34 #71 (each has its own line below)

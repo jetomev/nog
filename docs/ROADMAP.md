@@ -2,6 +2,13 @@
 
 *The README carries the upcoming work and the two most recent releases; everything older lives here, newest-first (the [locked convention](../README.md#roadmap)).*
 
+### v2.1.5 — five fixes from real updates (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66))
+
+- [x] Each fix built and tested on its own (2026-12-02, Javier's run 2026-12-04), then combined (2026-12-14)
+- [x] An empty or missing package list stops the plan (F-29); a pinned package waits for the one that pins it and says why (F-28); an unused blocker is named with the way to free it (F-33); promote pulls only partners held by time, and the guard names what kept moving (F-34); nog's own parked settings are pointed out (F-36)
+- [x] 329 → 349 tests, plus the 5 version checks; warnings 6
+- [ ] Javier installs the release candidate and runs the test list; then GitHub, the locally built package, and the AUR push
+
 ### v2.1.4 — the AUR step's question in its place (F-35 [#72](https://github.com/jetomev/nog/issues/72)) — released 2026-12-08, on the AUR the same night
 
 - [x] The AUR helper's step runs straight on the terminal, like pacman's own step since v1.5.8, so pacman's `Proceed with installation?` sits under its package table instead of in the middle of it

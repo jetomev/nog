@@ -2,6 +2,18 @@
 
 *The README carries the two most recent entries; the complete history lives here, newest-first.*
 
+### v2.1.5 — December 2026
+
+**Five problems found in real updates, fixed together** (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66)). Each was built and tested on its own on 2026-12-02 and 2026-12-04, then combined for this release.
+
+- **An empty package list stops the plan** (F-29). On 2026-10-29 a mirror served an empty list for [extra], and nog planned for two days from the other lists, calmly: every [extra] package was invisible, so none could be held. Now, when a repository's list is missing, empty or broken, nog stops before planning, names the repository and its first mirror, and changes nothing. It is almost always the mirror: try again later, or move that mirror lower in `/etc/pacman.d/mirrorlist`. With `--json`, no plan is printed and nog exits 1.
+- **A package pinned by another one waits, and nog says why** (F-28). A package can need another at exactly one version, on purpose (a distribution's own build of a desktop, for example). A newer version of the pinned package made pacman refuse the whole update, and nog reported it as "you answered no, or it hit a problem". Now the pinned package waits until the package that pins it is rebuilt for the new version, and nog says so under the tables: *held on purpose by another package*.
+- **A hold that will never lift by itself says so** (F-33). An update stayed "blocked by" a leftover package that nothing on the computer used (gumbo-parser waited 38 days on litehtml0.9). Now the note says the blocker is unused and names the command that frees the update. nog removes nothing by itself. Programs reading `nog update --json` get a new field, `blocker_unused`.
+- **Promoting a package no longer sets off a loop** (F-34). A `--promote` run with a long chain printed "coupling did not converge after 16 passes" and named no package. The cause: promoting pulled along a partner that was itself waiting because of another partner, and the next pass sent it straight back. Now a promote pulls only partners held by time; a partner you locked, kept back or must sign off, or one held by a coupling rule, stays. If the guard ever trips again, the warning names the packages that kept moving.
+- **nog's own new settings are pointed out** (F-36). When nog updates itself, pacman keeps your settings files and parks nog's new defaults beside them as `.pacnew`. Now, after an update and in `nog status`, nog says so, keeps yours in use, and for the tier list counts how many packages each one protects. If yours is on purpose, there is nothing to do.
+
+Tests: 329 → 349 (each fix's tests seen failing with its fix switched off), plus the 5 version checks added on 2026-12-13. Warnings unchanged at 6.
+
 ### v2.1.4 — December 2026
 
 **The AUR step's question sits where it belongs** (F-35 [#72](https://github.com/jetomev/nog/issues/72)). Found in the maintainer's own update on 2026-12-08, and not for the first time.

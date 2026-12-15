@@ -9,7 +9,7 @@
 ![Base: Arch Linux](https://img.shields.io/badge/Base-Arch%20Linux-1793d1.svg)
 ![Language: Rust](https://img.shields.io/badge/Language-Rust-dea584.svg)
 ![Status: Stable](https://img.shields.io/badge/Status-Stable-brightgreen.svg)
-![Version: 2.1.4](https://img.shields.io/badge/Version-2.1.4-purple.svg)
+![Version: 2.1.5](https://img.shields.io/badge/Version-2.1.5-purple.svg)
 [![AUR](https://img.shields.io/aur/version/nog?color=1793d1&cacheSeconds=1801)](https://aur.archlinux.org/packages/nog)
 
 > 🛡 **Security** — every release is GPG-signed and every commit is GitHub-Verified. **[Where We Stand](https://github.com/jetomev/KognogOS/blob/main/docs/where-we-stand.md)** covers our response to the 2026 AUR supply-chain attacks and how to check us yourself.
@@ -154,7 +154,7 @@ Every member of a group inherits the highest tier any member has. You can use th
 
 The driver modules themselves don't need grouping. Once the kernel and headers agree, their rebuilds succeed on their own.
 
-Some links nog finds on its own, without a group: packages built from one recipe, a `lib32-` package and its 64-bit half, a library version another package still needs, *(v2.1.1)* a library version only a held package will bring, *(v2.1.2)* a new package that would take over a held package's library files, *(v2.1.3)* a library a package ships without declaring it, glibc's series *(v2.0.0)*, and *(v2.1.0)* perl or python moving to a new version: they wait for every installed package with modules in the old version's folder (`/usr/lib/perl5/5.42/`), so nothing is left where the new interpreter never looks.
+Some links nog finds on its own, without a group: packages built from one recipe, a `lib32-` package and its 64-bit half, a library version another package still needs, *(v2.1.1)* a library version only a held package will bring, *(v2.1.2)* a new package that would take over a held package's library files, *(v2.1.3)* a library a package ships without declaring it, *(v2.1.5)* a package another installed package needs at exactly its current version (it waits until that package is rebuilt, and nog says so: `held on purpose`), glibc's series *(v2.0.0)*, and *(v2.1.0)* perl or python moving to a new version: they wait for every installed package with modules in the old version's folder (`/usr/lib/perl5/5.42/`), so nothing is left where the new interpreter never looks.
 
 ---
 
@@ -448,7 +448,7 @@ General settings, and **the authoritative hold durations**.
 
 ```toml
 [general]
-version = "2.1.4"
+version = "2.1.5"
 log_level = "info"
 
 [paths]
@@ -821,9 +821,16 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 
 ## Roadmap
 
-> **v2.1.4** — 2026-12-08: the AUR step's "Proceed with installation?" sits under its package table again ([#72](https://github.com/jetomev/nog/issues/72), found in the maintainer's own update).
+> **v2.1.5** — in testing: five fixes from real updates, among them an empty package list that now stops the plan ([#65](https://github.com/jetomev/nog/issues/65)) and a pinned package that waits and says why ([#64](https://github.com/jetomev/nog/issues/64)).
 >
-> **v2.1.3** — 2026-11-11: a library that doesn't declare its versions (simdjson, libmupdf) waits for the held program rebuilt for it ([#69](https://github.com/jetomev/nog/issues/69), found in the maintainer's own run of 2.1.2). Released on the AUR the same night, from 2.1.0 straight to 2.1.3, with 2.1.1's and 2.1.2's fixes.
+> **v2.1.4** — 2026-12-08: the AUR step's "Proceed with installation?" sits under its package table again ([#72](https://github.com/jetomev/nog/issues/72), found in the maintainer's own update).
+
+### v2.1.5 — five fixes from real updates (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66))
+
+- [x] Each fix built and tested on its own (2026-12-02, Javier's run 2026-12-04), then combined (2026-12-14)
+- [x] An empty or missing package list stops the plan (F-29); a pinned package waits for the one that pins it and says why (F-28); an unused blocker is named with the way to free it (F-33); promote pulls only partners held by time, and the guard names what kept moving (F-34); nog's own parked settings are pointed out (F-36)
+- [x] 329 → 349 tests, plus the 5 version checks; warnings 6
+- [ ] Javier installs the release candidate and runs the test list; then GitHub, the locally built package, and the AUR push
 
 ### v2.1.4 — the AUR step's question in its place (F-35 [#72](https://github.com/jetomev/nog/issues/72)) — released 2026-12-08, on the AUR the same night
 
@@ -831,12 +838,6 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 - [x] A failed step's reason (a password not typed in time, the last `error:` line) is read from the run's own `.log`, so the AUR step keeps it, and pacman's step gets it back
 - [x] 327 → 329 tests (the guard seen failing on 2.1.3's code), warnings 6
 - [ ] Javier installs the locally built package; the next update with an AUR package ready shows the question in place; then the AUR push
-
-### v2.1.3 — libraries a package does not declare (F-32 [#69](https://github.com/jetomev/nog/issues/69)) — released 2026-11-11 (GitHub + AUR, after Javier's run)
-
-- [x] For every pending update whose upstream version changes, the library files it ships today join the linkage scan; a Ready one shipping an undeclared library waits for a held package that links it and was rebuilt after it
-- [x] 319 → 327 tests (the end-to-end one seen failing with the rule off), warnings 6; replayed over Javier's real 20:34 run (`scripts/replay-f32.py`): 7 of 180 Ready held, both real breaks among them (simdjson → nodejs, libmupdf → zathura-pdf-mupdf), 5 that kept their number would have waited needlessly
-- [x] Javier installed the locally built package and retried ([testing/](testing/20261111%20-%20Test%20Matrix%20for%20nog%20v2-1-3.md), 2026-11-11 21:11–21:50: 18 PASS, 1 deferred to the monthly round); **AUR 2.1.3-1 pushed 21:55**; #67, #68, #69 closed ([#70](https://github.com/jetomev/nog/issues/70), F-33, open for a later version)
 
 ### Later
 
@@ -861,6 +862,18 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 
 ## Changelog
 
+### v2.1.5 — December 2026
+
+**Five problems found in real updates, fixed together** (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66)). Each was built and tested on its own on 2026-12-02 and 2026-12-04, then combined for this release.
+
+- **An empty package list stops the plan** (F-29). On 2026-10-29 a mirror served an empty list for [extra], and nog planned for two days from the other lists, calmly: every [extra] package was invisible, so none could be held. Now, when a repository's list is missing, empty or broken, nog stops before planning, names the repository and its first mirror, and changes nothing. It is almost always the mirror: try again later, or move that mirror lower in `/etc/pacman.d/mirrorlist`. With `--json`, no plan is printed and nog exits 1.
+- **A package pinned by another one waits, and nog says why** (F-28). A package can need another at exactly one version, on purpose (a distribution's own build of a desktop, for example). A newer version of the pinned package made pacman refuse the whole update, and nog reported it as "you answered no, or it hit a problem". Now the pinned package waits until the package that pins it is rebuilt for the new version, and nog says so under the tables: *held on purpose by another package*.
+- **A hold that will never lift by itself says so** (F-33). An update stayed "blocked by" a leftover package that nothing on the computer used (gumbo-parser waited 38 days on litehtml0.9). Now the note says the blocker is unused and names the command that frees the update. nog removes nothing by itself. Programs reading `nog update --json` get a new field, `blocker_unused`.
+- **Promoting a package no longer sets off a loop** (F-34). A `--promote` run with a long chain printed "coupling did not converge after 16 passes" and named no package. The cause: promoting pulled along a partner that was itself waiting because of another partner, and the next pass sent it straight back. Now a promote pulls only partners held by time; a partner you locked, kept back or must sign off, or one held by a coupling rule, stays. If the guard ever trips again, the warning names the packages that kept moving.
+- **nog's own new settings are pointed out** (F-36). When nog updates itself, pacman keeps your settings files and parks nog's new defaults beside them as `.pacnew`. Now, after an update and in `nog status`, nog says so, keeps yours in use, and for the tier list counts how many packages each one protects. If yours is on purpose, there is nothing to do.
+
+Tests: 329 → 349 (each fix's tests seen failing with its fix switched off), plus the 5 version checks added on 2026-12-13. Warnings unchanged at 6.
+
 ### v2.1.4 — December 2026
 
 **The AUR step's question sits where it belongs** (F-35 [#72](https://github.com/jetomev/nog/issues/72)). Found in the maintainer's own update on 2026-12-08, and not for the first time.
@@ -871,19 +884,6 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 - **Nothing lost.** nog used to read a failed step's reason (a password nobody typed in time, the last error line) on its way through. It now reads it from the run's own `.log` file, written as the screen fills, so the AUR step keeps its reason and pacman's step, which had none since v1.5.8, gets one back. A run that isn't recorded (no terminal) keeps the exit status, as before.
 
 Tests: 327 → 329 (the guard seen failing on 2.1.3's code). Warnings unchanged at 6.
-
-### v2.1.3 — November 2026
-
-**A library that doesn't declare its versions now waits for the held program rebuilt for it** (F-32 [#69](https://github.com/jetomev/nog/issues/69)). Found in the maintainer's own run of the locally built 2.1.2 on 2026-11-11, before it went to the AUR.
-
-- **What broke.** The run finished cleanly, but simdjson went from `libsimdjson.so.34` to `.so.36` while nodejs, rebuilt for the new one but held with openssl, still needed `.so.34`: `node` would not start. libmupdf did the same to zathura's PDF plugin. nog's soname rule (v1.3.1) exists for exactly this, but it reads the library versions a package declares, and these two declare none.
-- **The new rule.** For every pending update whose upstream version changes, nog reads the library files the package ships today and which installed programs link them. A Ready package shipping a library it doesn't declare waits for a held program that links it and whose new version was built after the library's (`coupled to nodejs`). A rebuild of the same version, a program with no update pending, one built earlier, or one moving in the same run hold nothing.
-- **What it costs.** It errs toward a wait. Replayed over that night's real run: 7 of 180 Ready packages would have waited, both real breaks among them; the other 5 kept their library number and would have waited for nothing until their users' holds ended.
-- **Repairing a system hit before 2.1.3** is in the README's Troubleshooting: the old library back from pacman's cache, `nog lock` until the program's update arrives.
-
-Tests: 319 → 327 (the end-to-end one seen failing with the rule switched off). Warnings unchanged at 6.
-
-**2.1.1 and 2.1.2 never went to the AUR**: the AUR moves from 2.1.0 to 2.1.3 in one step, with all three fixes.
 
 *The complete history lives in [docs/CHANGELOG.md](docs/CHANGELOG.md).*
 
