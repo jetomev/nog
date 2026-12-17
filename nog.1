@@ -988,7 +988,10 @@ links it and whose new version was built after the library's new version
 (rebuilt for it). A rebuild with the same version, a user with no update
 pending, a user built earlier, or a user moving in the same run holds
 nothing. It errs toward a wait: a library that kept its number can wait for
-nothing until its user's hold ends. Found on 2026-11-11: simdjson
+nothing until its user's hold ends. Since v2.1.6 (F-39, issue #75) the C and C++
+runtimes (\fBglibc\fR and the gcc libraries) are left out: nearly everything
+uses glibc, so a newer held package kept starting its wait over, and a newer
+glibc runs programs built for an older one. Found on 2026-11-11: simdjson
 \fB.so.34\fR \(-> \fB.so.36\fR went in while nodejs was held, and
 \fBnode\fR would not start; libmupdf did the same to zathura's PDF plugin.
 The way through is \fBnog update --promote nodejs\fR.

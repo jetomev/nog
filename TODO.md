@@ -4,13 +4,13 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 **Open items only, newest first, kept under 80 lines.** At each wrap, finished items move to `docs/DONE-YYYY-MM.md` (everything up to 13 Dec 2026 is in `docs/DONE-2026-12.md`). The full story behind each item is in its GitHub issue.
 
-**Where nog stands:** v2.1.5 released 15 Dec 2026 (tag signed, GitHub Latest, AUR 2.1.5-1). **v2.1.6 in testing** (#73, #74): built, 2.1.6rc1 waits for the maintainer's test; then tag, GitHub Release, the locally built package, the AUR.
+**Where nog stands:** v2.1.5 released 15 Dec 2026 (tag signed, GitHub Latest, AUR 2.1.5-1). **v2.1.6 in testing** (#73, #74, #75): built and tested here (2.1.6rc2, 19 of 19 checks pass); next the tag, GitHub Release, the locally built package, the AUR.
 
 ---
 
-## 2026-12-16 · v2.1.6: F-37 #73 and F-38 #74 (fixed, in testing)
-- [ ] **The test list** (`testing/20261216 - Test Matrix for nog v2-1-6.md`, §2, 5 rows): install 2.1.6rc1, then the rows; tally
-- [ ] **Then the release:** signed tag, GitHub Release, AUR recipe built and installed here, AUR push on the maintainer's pass, close #73 and #74 with the story, the kognogos.org card
+## 2026-12-16 · v2.1.6: F-37 #73, F-38 #74 and F-39 #75 (fixed, in testing)
+- [x] **The test list** (`testing/20261216 - Test Matrix for nog v2-1-6.md`): 19 of 19 pass on 12-16, the last rows on 2.1.6rc2
+- [ ] **Then the release:** signed tag, GitHub Release, AUR recipe built and installed here, AUR push on the maintainer's pass, close #73, #74 and #75 with the story, the kognogos.org card
 - [ ] **nogForge may use two things** (its own room decides): the new `promoted` field, and that one promote can bring many partners (78 others at the median on 12-16)
 
 ## 2026-12-08 · after v2.1.4

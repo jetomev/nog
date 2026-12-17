@@ -4,15 +4,16 @@
 
 ### v2.1.6 — December 2026
 
-**A program built with a newer library waits for that library, and a promote does what you asked or says why not** (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74)). Both found in the maintainer's own updates in December 2026.
+**A program built with a newer library waits for that library, a promote does what you asked or says why not, and glibc's wait can end** (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74), F-39 [#75](https://github.com/jetomev/nog/issues/75)). All found in the maintainer's own updates in December 2026.
 
 - **What broke** (F-37). On 2026-12-08 nodejs went in while simdjson, the library it had just been rebuilt with, was still on hold: `node` would not start. On 2026-12-12 a KDE library built with Qt 6.12.1 went in while Qt itself stayed at 6.12.0, and KDE programs stopped starting. Neither package says which version it needs, so no rule saw it.
 - **The new rule.** nog reads which installed programs use a held package's libraries. One that is Ready, and was built after the held library's new version came out, now waits with it (`coupled to simdjson`). It looks only at libraries the held package does not declare, because the older rules cover the declared ones.
 - **What it costs.** More waiting, on purpose. Replayed over 18 real updates, 294 of 1,803 Ready packages would have waited: 49 of them would really have broken, the other 245 would have been fine (169 of those in two big Qt updates). `nog update --promote <library>` brings the library and what waits for it in together.
 - **Promoting a package that was already Ready** (F-38). Such a package did not bring its partners along, so a coupling rule could put it back on hold without a word. Now it brings them. If it still has to stay, nog says so under the tables, with the reason: *Promoted, but still on hold*. Programs reading `nog update --json` get a new field on held packages, `promoted`.
 - **A promote reaches further, or not at all.** Partners that only wait for each other now come along too, so one promote can bring many packages. When a promote cannot happen (a partner is locked or kept back, for example), nothing else moves because of it.
+- **glibc's wait could start over forever** (F-39). glibc is the base library almost every program uses. The v2.1.3 rule made it wait for any held package that uses it and was built after it, and there is nearly always one: past its own 30 days, it still read `29 days · coupled to vulkan-icd-loader`. That rule now leaves the C and C++ runtimes alone, as the new rule above does. A newer glibc keeps running programs built for an older one.
 
-Tests: 349 → 360 (the new rules' tests seen failing with each rule switched off), plus the 5 version checks. Warnings unchanged at 6.
+Tests: 349 → 361 (the new rules' tests seen failing with each rule switched off), plus the 5 version checks. Warnings unchanged at 6.
 
 ### v2.1.5 — December 2026
 

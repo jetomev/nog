@@ -2,12 +2,13 @@
 
 *The README carries the upcoming work and the two most recent releases; everything older lives here, newest-first (the [locked convention](../README.md#roadmap)).*
 
-### v2.1.6 — programs built with a newer library, and promotes that say what happened (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74))
+### v2.1.6 — programs built with a newer library, promotes that say what happened, and glibc's wait (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74), F-39 [#75](https://github.com/jetomev/nog/issues/75))
 
 - [x] A Ready program built after a held library's new version waits with it, when the library does not declare its versions (F-37); replayed over 18 real updates (`scripts/replay-f37.py`): 294 of 1,803 would have waited, 49 of them real breaks
 - [x] A promoted package that was already Ready brings its partners, and nog names any promoted package that stays on hold, with the reason (F-38); a promote that cannot happen moves nothing else
-- [x] 349 → 360 tests, plus the 5 version checks; warnings 6
-- [ ] The maintainer installs the release candidate and runs the test list; then GitHub, the locally built package, and the AUR push
+- [x] glibc and the other C and C++ runtimes no longer wait for every held package that uses them (F-39)
+- [x] 349 → 361 tests, plus the 5 version checks; warnings 6
+- [x] The maintainer ran the test list on two release candidates: 19 of 19 checks pass
 
 ### v2.1.5 — five fixes from real updates (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66)) — released 2026-12-15, on GitHub and the AUR
 
