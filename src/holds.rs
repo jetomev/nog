@@ -438,6 +438,10 @@ pub struct SonameData {
     /// (`libsimdjson.so=34-64`), read from its file list, for candidates whose
     /// upstream version changes. What the undeclared soname rule reads.
     pub shipped_libs: HashMap<String, Vec<String>>,
+    /// v2.1.6 (F-37, #73): candidate -> the earliest date nog knows its new
+    /// upstream version existed (see `first_new_build`). What the built-against
+    /// rule compares a Ready package's build date to.
+    pub first_new_built: HashMap<String, u64>,
 }
 
 /// Every soname some pending candidate would stop providing.
@@ -927,6 +931,95 @@ pub fn undeclared_soname_demotions(
     out
 }
 
+/// The packages the built-against rule (F-37) leaves alone: the C and C++
+/// runtimes. Nearly every program links them, so one held point release would
+/// hold the whole queue, and the linchpin rule (#5) already watches the moves
+/// of theirs that matter.
+const RUNTIMES: [&str; 8] = ["glibc", "gcc-libs", "libgcc", "libstdc++", "lib32-glibc", "lib32-gcc-libs", "lib32-libgcc", "lib32-libstdc++"];
+
+/// Pure. The earliest date a pending update's new *upstream* version is known to
+/// have existed. Usually the newest build's own date; but when that build is a
+/// rebuild (6.12.1-2 after 6.12.1-1) or a later version, something else may have
+/// been built against the earlier one, so the date nog first saw a new upstream
+/// version (`versions` oldest first, seen from `first_seen`) counts instead.
+/// When the first new version seen was only a rebuild of the installed one, that
+/// date says nothing and the newest build's is used.
+pub fn first_new_build(installed: &str, versions: &[String], first_seen: u64, newest_built: u64) -> u64 {
+    match versions.first() {
+        Some(v) if upstream(v) != upstream(installed) => newest_built.min(first_seen),
+        _ => newest_built,
+    }
+}
+
+/// Couple a Ready package to a held library package it was built against
+/// (F-37, #73): `undeclared_soname_demotions` turned around.
+///
+/// Seen twice on the maintainer's desktop. 2026-12-08: nodejs 26.14.0-2, built
+/// 27 minutes after simdjson 5.4.1, was Ready (its window counts from the first
+/// new version seen) while simdjson was held, and `node` stopped starting:
+/// *"libsimdjson.so.39: cannot open shared object file"*. 2026-12-12:
+/// kwidgetsaddons, built with Qt 6.12.1, went in while qt6-base stayed at 6.12.0,
+/// and KDE programs stopped on `undefined symbol QMenu::resizeEvent`: same
+/// library name, same version tag, a function the older one does not have.
+///
+/// Neither package says any of this: the dependency is plain `simdjson`,
+/// `qt6-base`. What is knowable is who links whose library today (the #16 scan)
+/// and the build dates. So a Ready package that links a library a held package
+/// ships, where that package's upstream version changes and existed before the
+/// Ready one was built, waits for it. A rebuild of the same version holds
+/// nothing, nor does a package built before the new library.
+///
+/// Only libraries the held package does NOT declare (`provides = libz.so=1-64`)
+/// count. A declared one that changes is already seen by
+/// `needs_coupling_demotions`, and the packages that declare theirs are the ones
+/// everything links (systemd-libs, zlib, dbus): counting them held 370 of 1,803
+/// packages over the 18 real runs in the maintainer's logs, against 294 without,
+/// and caught nothing more that the other rules would not
+/// (`scripts/replay-f37.py`). It still errs toward a wait: 49 of those 294 would
+/// really have broken, most of the rest moved with Qt.
+///
+/// Not seen: a package whose new version links a library its installed version
+/// did not, and a new function in a declared library that kept its name.
+pub fn built_against_demotions(
+    ready: &[CouplingPkg],
+    held: &[CouplingPkg],
+    data: &SonameData,
+) -> Vec<(String, String)> {
+    let undeclared = |h: &CouplingPkg| -> Option<Vec<&String>> {
+        let declared: HashSet<(&str, &str)> = data
+            .installed_provides
+            .get(&h.name)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| soname_lib_and_arch(p))
+            .collect();
+        let ships = data.shipped_libs.get(&h.name)?;
+        Some(ships.iter().filter(|l| soname_lib_and_arch(l).is_some_and(|k| !declared.contains(&k))).collect())
+    };
+    let newer: Vec<(&CouplingPkg, u64, Vec<&String>)> = held
+        .iter()
+        .filter(|h| !RUNTIMES.contains(&h.name.as_str()))
+        .filter(|h| upstream(&h.old_version) != upstream(&h.new_version))
+        .filter_map(|h| Some((h, *data.first_new_built.get(&h.name)?, undeclared(h)?)))
+        .collect();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for cand in ready {
+        let Some(built) = data.new_built.get(&cand.name) else { continue };
+        let libs: Vec<&CouplingPkg> = newer
+            .iter()
+            .filter(|(h, since, _)| h.name != cand.name && built >= since)
+            .filter(|(_, _, ships)| {
+                ships.iter().any(|l| data.linked_by.get(*l).is_some_and(|by| by.contains(&cand.name)))
+            })
+            .map(|(h, _, _)| *h)
+            .collect();
+        if let Some(h) = longest_held(&libs) {
+            out.push((cand.name.clone(), h.name.clone()));
+        }
+    }
+    out
+}
+
 /// A pacman version without its pkgrel, the epoch kept: `1:5.0.5-1` ->
 /// `1:5.0.5`. A rebuild (pkgrel only) never changes what a library is called.
 fn upstream(version: &str) -> &str {
@@ -1017,6 +1110,7 @@ pub fn coupling_demotions(
         .chain(needs_coupling_demotions(ready, held, soname))
         .chain(pulled_in_coupling_demotions(ready, held, soname))
         .chain(undeclared_soname_demotions(ready, held, soname))
+        .chain(built_against_demotions(ready, held, soname))
         .chain(module_dir_coupling_demotions(ready, held, soname))
         .chain(exact_pin_demotions(ready, held, soname))
     {
@@ -2479,6 +2573,116 @@ mod tests {
         data.new_depends.insert("dotnet-crypto".into(), vec!["openssl-3".into()]);
         assert!(pulled_in_coupling_demotions(&ready, &held, &data)
             .contains(&("dotnet-runtime".to_string(), "openssl".to_string())));
+    }
+
+    /// The plain `nog update` of 2026-12-08 (F-37, #73), real versions and build
+    /// dates: nodejs Ready, rebuilt 27 minutes after the held simdjson.
+    fn node_ahead_desktop() -> (Vec<CouplingPkg>, Vec<CouplingPkg>, SonameData) {
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut data = SonameData::default();
+        for n in ["simdjson", "nodejs", "vim"] {
+            data.installed_provides.insert(n.into(), vec![]);
+            data.new_provides.insert(n.into(), vec![]);
+        }
+        data.installed_depends.insert("nodejs".into(), v(&["simdjson"]));
+        data.new_depends.insert("nodejs".into(), v(&["simdjson"]));
+        data.shipped_libs.insert("simdjson".into(), v(&["libsimdjson.so=37-64", "libsimdjson.so=37.0.0-64"]));
+        data.linked_by.insert("libsimdjson.so=37-64".into(), v(&["nodejs"]));
+        data.new_built.insert("simdjson".into(), 1796711904);
+        data.first_new_built.insert("simdjson".into(), 1796711904);
+        data.new_built.insert("nodejs".into(), 1796713529);
+        data.new_built.insert("vim".into(), 1796713529);
+        let ready = vec![pkg("nodejs", "26.13.1-2", "26.14.0-2", None, 0), pkg("vim", "9.2-1", "9.3-1", None, 0)];
+        let held = vec![pkg("simdjson", "2:5.2.0-1", "2:5.4.1-1", None, 6)];
+        (ready, held, data)
+    }
+
+    #[test]
+    fn the_2_1_5_rules_let_nodejs_go_ahead_of_simdjson() {
+        // The failing direction: no rule before F-37 sees it.
+        let (ready, held, data) = node_ahead_desktop();
+        assert!(soname_coupling_demotions(&ready, &held, &data).is_empty());
+        assert!(needs_coupling_demotions(&ready, &held, &data).is_empty());
+        assert!(pulled_in_coupling_demotions(&ready, &held, &data).is_empty());
+        assert!(undeclared_soname_demotions(&ready, &held, &data).is_empty());
+    }
+
+    #[test]
+    fn nodejs_waits_for_the_simdjson_it_was_built_against() {
+        let (mut ready, mut held, data) = node_ahead_desktop();
+        let why = settle(&mut ready, &mut held, &data);
+        assert_eq!(why.get("nodejs").map(String::as_str), Some("simdjson"));
+        assert_eq!(ready.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["vim"], "vim links none of it");
+    }
+
+    /// 2026-12-12: kwidgetsaddons built with Qt 6.12.1, qt6-base held at 6.12.0.
+    /// The library kept its name and version tag; only the build date tells.
+    fn qt_desktop() -> (Vec<CouplingPkg>, Vec<CouplingPkg>, SonameData) {
+        let mut data = SonameData::default();
+        for n in ["qt6-base", "kwidgetsaddons"] {
+            data.installed_provides.insert(n.into(), vec![]);
+            data.new_provides.insert(n.into(), vec![]);
+        }
+        data.shipped_libs.insert("qt6-base".into(), vec!["libQt6Widgets.so=6-64".into()]);
+        data.linked_by.insert("libQt6Widgets.so=6-64".into(), vec!["kwidgetsaddons".into()]);
+        data.first_new_built.insert("qt6-base".into(), 100);
+        data.new_built.insert("kwidgetsaddons".into(), 200);
+        let ready = vec![pkg("kwidgetsaddons", "6.31.0-1", "6.32.0-2", None, 0)];
+        let held = vec![pkg("qt6-base", "6.12.0-3", "6.12.1-1", None, 0)];
+        (ready, held, data)
+    }
+
+    #[test]
+    fn a_library_that_kept_its_name_couples_too() {
+        let (ready, held, data) = qt_desktop();
+        assert_eq!(coupling_demotions(&ready, &held, &data), vec![("kwidgetsaddons".to_string(), "qt6-base".to_string())]);
+    }
+
+    #[test]
+    fn a_declared_library_is_left_to_the_soname_rules() {
+        // systemd-libs, zlib, dbus: declared, linked by half the system, and
+        // held for weeks. Counting them held most of the queue for nothing.
+        let (ready, held, mut data) = qt_desktop();
+        data.installed_provides.insert("qt6-base".into(), vec!["libQt6Widgets.so=6-64".into()]);
+        data.new_provides.insert("qt6-base".into(), vec!["libQt6Widgets.so=6-64".into()]);
+        assert!(coupling_demotions(&ready, &held, &data).is_empty());
+        // The 32-bit one declared says nothing about the 64-bit one.
+        data.installed_provides.insert("qt6-base".into(), vec!["libQt6Widgets.so=6-32".into()]);
+        assert_eq!(built_against_demotions(&ready, &held, &data).len(), 1);
+    }
+
+    #[test]
+    fn built_against_holds_nothing_when_nothing_newer_is_in_the_way() {
+        // Built before the new library.
+        let (ready, held, mut data) = node_ahead_desktop();
+        data.new_built.insert("nodejs".into(), 1796711903);
+        assert!(built_against_demotions(&ready, &held, &data).is_empty());
+        // The held update is a rebuild of the same version.
+        let (ready, mut held, data) = node_ahead_desktop();
+        held[0].new_version = "2:5.2.0-2".into();
+        assert!(built_against_demotions(&ready, &held, &data).is_empty());
+        // Both move in the same run.
+        let (mut ready, mut held, data) = node_ahead_desktop();
+        ready.append(&mut held);
+        assert!(built_against_demotions(&ready, &held, &data).is_empty());
+        // The C and C++ runtimes belong to the linchpin rule.
+        let (ready, mut held, mut data) = node_ahead_desktop();
+        held[0].name = "glibc".into();
+        data.first_new_built.insert("glibc".into(), 1);
+        let libs = data.shipped_libs["simdjson"].clone();
+        data.shipped_libs.insert("glibc".into(), libs);
+        assert!(built_against_demotions(&ready, &held, &data).is_empty());
+    }
+
+    #[test]
+    fn the_first_new_build_looks_past_a_rebuild() {
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // 6.12.1-1 seen at 100, rebuilt as -2 at 500: built against either.
+        assert_eq!(first_new_build("6.12.0-3", &v(&["6.12.1-1", "6.12.1-2"]), 100, 500), 100);
+        assert_eq!(first_new_build("6.12.0-3", &v(&["6.12.1-1"]), 500, 500), 500);
+        // The first thing seen was only a rebuild of what is installed.
+        assert_eq!(first_new_build("6.12.0-3", &v(&["6.12.0-4", "6.12.1-1"]), 100, 500), 500);
+        assert_eq!(first_new_build("6.12.0-3", &[], 100, 500), 500);
     }
 
     /// Javier's 2.1.2 run, 2026-11-11 20:34: simdjson (no sonames declared)

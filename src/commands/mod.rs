@@ -1672,16 +1672,75 @@ struct Settled {
 /// Only a hold that is about *time* (the tier window, the safety wait, newer
 /// builds arriving, a linchpin's series) is what promoting overrides. A partner
 /// you locked, kept back or must sign off is never pulled (before 2.1.4 a locked
-/// package could be pulled in by promoting its partner). A partner held *by a
-/// coupling rule* is not pulled either: it is held because something it needs
-/// can't move, so pulling it only sends it back next pass. That trade, pulled
-/// in one pass and demoted the next, is what kept the 2026-11-27 promote run
-/// from settling for 16 passes.
-fn pullable(reason: &HeldReason) -> bool {
-    matches!(
-        reason,
-        HeldReason::Window | HeldReason::Waiting(_) | HeldReason::SafetyWait(_) | HeldReason::BuiltAfter(_)
-    )
+/// package could be pulled in by promoting its partner).
+///
+/// A partner held *by a coupling rule* is pulled too, once (v2.1.6): what it
+/// waits for is often only waiting out its own window, or waiting for it in
+/// turn (gnutls and vlc-plugin-gnutls), and then the whole set can move. If it
+/// comes back, something it needs really can't move: it is `stuck`, and is not
+/// pulled again. Pulling it over and over is what kept the 2026-11-27 promote
+/// run from settling for 16 passes; 2.1.5 stopped that by never pulling one.
+fn pullable(name: &str, reason: &HeldReason, stuck: &std::collections::HashSet<String>) -> bool {
+    match reason {
+        HeldReason::Window | HeldReason::Waiting(_) | HeldReason::SafetyWait(_) | HeldReason::BuiltAfter(_) => true,
+        HeldReason::CoupledTo(_) => !stuck.contains(name),
+        _ => false,
+    }
+}
+
+/// v1.6.0 (#7): move what `--promote` names into Ready, and return the set of
+/// promoted packages the coupling fixpoint reads. A package you kept back or
+/// locked stays where it is.
+///
+/// v2.1.6 (F-38, #74): a named package that is *already* Ready by date counts as
+/// promoted too. It used to be left out of the set, so it did not pull its
+/// partners in and the coupling rules put it back on hold without a word: on
+/// 2026-12-15 promoting the Qt 6 packages gave an empty Ready list. It keeps its
+/// own reason (its wait really is over).
+fn apply_promote(
+    promote: &[String],
+    ready: &mut Vec<(PendingUpdate, Tier, ReadyReason)>,
+    held: &mut Vec<(PendingUpdate, Tier, u64, HeldReason)>,
+    unknown: &mut Vec<(PendingUpdate, Tier)>,
+) -> std::collections::HashSet<String> {
+    let named = |u: &PendingUpdate| promote.iter().any(|p| p == &u.name);
+    let mut promoted: std::collections::HashSet<String> =
+        ready.iter().filter(|(u, _, _)| named(u)).map(|(u, _, _)| u.name.clone()).collect();
+    let (up, rest): (Vec<_>, Vec<_>) = std::mem::take(held).into_iter()
+        .partition(|(u, _, _, r)| named(u) && !matches!(r, HeldReason::KeptBack | HeldReason::Locked));
+    *held = rest;
+    let (up_unknown, rest): (Vec<_>, Vec<_>) = std::mem::take(unknown).into_iter().partition(|(u, _)| named(u));
+    *unknown = rest;
+    for (u, t) in up.into_iter().map(|(u, t, _, _)| (u, t)).chain(up_unknown) {
+        promoted.insert(u.name.clone());
+        ready.push((u, t, ReadyReason::Promoted(None)));
+    }
+    promoted
+}
+
+/// v2.1.6 (F-38, #74): one line per package you promoted that is still on hold,
+/// with what it waits for. `promote` is the list as typed. Pure.
+fn promoted_held_lines(promote: &[String], held: &[(PendingUpdate, Tier, u64, HeldReason)]) -> Vec<String> {
+    let reason = |name: &str| held.iter().find(|(u, _, _, _)| u.name == name).map(|(_, _, _, r)| r);
+    let mut lines = Vec::new();
+    for (u, _, _, why) in held.iter().filter(|(u, _, _, _)| promote.contains(&u.name)) {
+        let n = &u.name;
+        lines.push(match why {
+            HeldReason::Locked => format!("{} is locked by you: `nog unlock {}` releases it.", n, n),
+            HeldReason::KeptBack => format!("{} is also kept back by you, and keeping back wins.", n),
+            HeldReason::CoupledTo(p) => match reason(p) {
+                Some(HeldReason::Locked) => format!("{} waits for {}, which you locked: `nog unlock {}` releases it.", n, p, p),
+                Some(HeldReason::KeptBack) => format!("{} waits for {}, which is kept back this time.", n, p),
+                Some(HeldReason::ManualSignoff) => format!("{} waits for {}, which needs your sign-off: `nog unlock {}`.", n, p, p),
+                Some(HeldReason::CoupledTo(q)) if q != n => format!("{} waits for {}, which itself waits for {}.", n, p, q),
+                Some(_) => format!("{} waits for {}, which is still on hold.", n, p),
+                None => format!("{} waits for {}, which has no update of its own yet.", n, p),
+            },
+            HeldReason::BlockedByUnused(p) => format!("{} waits for {}, which nothing installed uses: `nog remove {}` frees it.", n, p, p),
+            _ => format!("{} is still on hold.", n),
+        });
+    }
+    lines
 }
 
 /// The coupling fixpoint (#11), as a function so tests can drive it with
@@ -1689,10 +1748,17 @@ fn pullable(reason: &HeldReason) -> bool {
 /// buckets, which Ready packages must wait for which partner.
 ///
 /// Each pass either pulls promoted packages' partners into Ready (v1.6.0, #7) or
-/// demotes. A package demoted by coupling is never pulled back (see `pullable`),
-/// so every package moves Held → Ready at most once and Ready → Held at most
-/// once: it settles within twice the number of packages. `max_passes` stays as a
-/// guard; reaching it is a bug, and `moving` names what kept trading places.
+/// demotes. A promoted package that is demoted is stuck and never pulled back
+/// (see `pullable`), so every package moves Held → Ready at most once and
+/// Ready → Held at most twice: it settles within three times the number of
+/// packages. `max_passes` stays as a guard; reaching it is a bug, and `moving`
+/// names what kept trading places.
+///
+/// When a promoted package ends up stuck, the plan starts over from the buckets
+/// it was given, with the stuck ones on hold from the start (v2.1.6). Otherwise
+/// the partners pulled in for it would stay Ready for a promote that did not
+/// happen: promoting glibc, stuck behind a locked driver, let 118 others out of
+/// their window. Each round finds at least one more stuck package, so it ends.
 fn settle_coupling<F>(
     ready: &mut Vec<(PendingUpdate, Tier, ReadyReason)>,
     held: &mut Vec<(PendingUpdate, Tier, u64, HeldReason)>,
@@ -1704,12 +1770,29 @@ fn settle_coupling<F>(
 where
     F: FnMut(&[(PendingUpdate, Tier, ReadyReason)], &[(PendingUpdate, Tier, u64, HeldReason)]) -> Vec<(String, String)>,
 {
+    let start = (ready.clone(), held.clone(), promoted.clone());
+    let mut total = 0;
     let mut passes = 0;
     let mut history: Vec<Vec<String>> = Vec::new();
+    let mut stuck: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut stuck_at_start = 0;
     loop {
         let demotions = demote(ready, held);
         if demotions.is_empty() {
-            return Settled { passes, converged: true, moving: Vec::new() };
+            if stuck.len() == stuck_at_start {
+                return Settled { passes: total, converged: true, moving: Vec::new() };
+            }
+            // Start over: what you promoted and is stuck waits from the start,
+            // with the reason just found; everything else as it was given.
+            stuck_at_start = stuck.len();
+            let found = std::mem::take(held);
+            (*ready, *held, *promoted) = start.clone();
+            ready.retain(|(u, _, _)| !(promoted.contains(&u.name) && stuck.contains(&u.name)));
+            held.extend(found.into_iter().filter(|(u, _, _, _)| start.2.contains(&u.name) && stuck.contains(&u.name)));
+            promoted.retain(|n| !stuck.contains(n));
+            passes = 0;
+            history.clear();
+            continue;
         }
         let mut moved: Vec<String> = Vec::new();
 
@@ -1722,7 +1805,7 @@ where
             if !promoted.contains(name) || keep.contains(partner) {
                 continue;
             }
-            if let Some(pos) = held.iter().position(|(u, _, _, r)| &u.name == partner && pullable(r)) {
+            if let Some(pos) = held.iter().position(|(u, _, _, r)| &u.name == partner && pullable(partner, r, &stuck)) {
                 let (u, t, _, _) = held.remove(pos);
                 promoted.insert(u.name.clone());
                 moved.push(u.name.clone());
@@ -1744,6 +1827,9 @@ where
                             .map(|(_, _, r, _)| *r)
                             .unwrap_or(0);
                         moved.push(upd.name.clone());
+                        if promoted.contains(&upd.name) {
+                            stuck.insert(upd.name.clone());
+                        }
                         held.push((upd.clone(), tier.clone(), remaining, HeldReason::CoupledTo(partner.clone())));
                     }
                     None => kept.push(entry),
@@ -1753,12 +1839,13 @@ where
         }
 
         passes += 1;
+        total += 1;
         history.push(moved);
         if passes >= max_passes {
             let mut moving: Vec<String> = history.iter().rev().take(2).flatten().cloned().collect();
             moving.sort();
             moving.dedup();
-            return Settled { passes, converged: false, moving };
+            return Settled { passes: total, converged: false, moving };
         }
     }
 }
@@ -2410,23 +2497,7 @@ fn run_update(realign: bool) -> UpdateEnd {
     // v1.6.0 (#7): what you promoted is ready now, before the coupling rules
     // run; they pull its partners along instead of pulling it back (below).
     let promote: Vec<String> = crate::machine::promote().into_iter().filter(|p| !keep.contains(p)).collect();
-    let mut promoted: std::collections::HashSet<String> = std::collections::HashSet::new();
-    if !promote.is_empty() {
-        let (up, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut held).into_iter()
-            .partition(|(u, _, _, r)| promote.iter().any(|p| p == &u.name) && !matches!(r, HeldReason::KeptBack | HeldReason::Locked));
-        held = rest;
-        for (u, t, _, _) in up {
-            promoted.insert(u.name.clone());
-            ready.push((u, t, ReadyReason::Promoted(None)));
-        }
-        let (up, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut unknown).into_iter()
-            .partition(|(u, _)| promote.iter().any(|p| p == &u.name));
-        unknown = rest;
-        for (u, t) in up {
-            promoted.insert(u.name.clone());
-            ready.push((u, t, ReadyReason::Promoted(None)));
-        }
-    }
+    let mut promoted = apply_promote(&promote, &mut ready, &mut held, &mut unknown);
 
     // Desync detection: for each Tier 1 package that is installed, check
     // whether its <X>-headers companion is installed at a *different* version.
@@ -2509,7 +2580,8 @@ fn run_update(realign: bool) -> UpdateEnd {
     // issue #13) dropped sonames, (v2.1.1, F-30 #67) needed sonames only a held
     // package supplies, (v2.1.2, F-31 #68) new packages pulled in that take over a
     // held package's libraries, (v2.1.3, F-32 #69) libraries a package ships without
-    // declaring them, and interpreter folders; see `holds::coupling_demotions`. Runs
+    // declaring them, (v2.1.6, F-37 #73) programs built against a held library's
+    // newer version, and interpreter folders; see `holds::coupling_demotions`. Runs
     // last, so it sees the post-realign buckets and feeds the ignore list below.
     //
     // The fourth rule exists because the first three all match on *names*, and
@@ -2526,12 +2598,12 @@ fn run_update(realign: bool) -> UpdateEnd {
     // v2.1.5 (F-28, #64): exact pins that hold a package, said in words under the tables.
     let pin_notes: Vec<(holds::Pin, bool)>;
     {
-        // v2.1.5 (F-34, #71): each package moves Held → Ready at most once (a
-        // promote pull) and Ready → Held at most once (a coupling demotion,
-        // never pulled back), so this settles within 2 × packages + 1 passes.
+        // v2.1.5 (F-34, #71), v2.1.6: each package moves Held → Ready at most once
+        // (a promote pull) and Ready → Held at most twice (before that pull and
+        // after it), so this settles within 3 × packages + 1 passes.
         // The cap turns that "must" into something the code enforces; it was a
         // flat 16 before, which a long promote chain could use up honestly.
-        let max_passes = (2 * (ready.len() + held.len()) + 2).max(16);
+        let max_passes = (3 * (ready.len() + held.len()) + 2).max(16);
 
         // v1.3.1 (issue #13): the soname rule reads the dependency graph, which
         // lives in the *local* database — what is installed — rather than the
@@ -2616,12 +2688,29 @@ fn run_update(realign: bool) -> UpdateEnd {
                 })
                 .filter(|l| !dropped.contains(l))
                 .collect();
+            // v2.1.6 (F-37, #73): and who links any library of a pending package
+            // whose upstream version changes, declared or not: a Ready package
+            // built after that new version may need it. Repository packages only;
+            // an AUR build is made here, against what is installed.
+            // Ready ones too, because the fixpoint can move any of them to Held.
+            for u in ready.iter().map(|(u, _, _)| u).chain(held.iter().map(|(u, _, _, _)| u)) {
+                if u.source != Source::Pacman {
+                    continue;
+                }
+                let Some(&newest) = data.new_built.get(&u.name) else { continue };
+                let since = match hold_record.get(&sightings::key(u.source.as_str(), &u.name)) {
+                    Some(r) => holds::first_new_build(&u.old_version, &r.versions, r.first_seen, newest),
+                    None => newest,
+                };
+                data.first_new_built.insert(u.name.clone(), since);
+            }
+            undeclared.extend(data.shipped_libs.values().flatten().filter(|l| !dropped.contains(l)).cloned());
             undeclared.sort();
             undeclared.dedup();
             dropped.extend(undeclared);
             if !dropped.is_empty() {
                 println!(
-                    "{}Checking installed programs for {} library version(s) this update removes or may replace...{}",
+                    "{}Checking installed programs for {} library version(s) the pending updates remove or may replace...{}",
                     C_SUBTEXT,
                     dropped.len(),
                     C_RESET
@@ -2756,7 +2845,7 @@ fn run_update(realign: bool) -> UpdateEnd {
         .map(|u| (sightings::key(u.source.as_str(), &u.name), source_label(u, &packages)))
         .collect();
     if crate::machine::plan_mode() {
-        crate::machine::emit(&plan_json(&ready, &held, &unknown, &labels, &source_presence, &cfg.holds));
+        crate::machine::emit(&plan_json(&ready, &held, &unknown, &labels, &source_presence, &cfg.holds, &crate::machine::promote()));
         return UpdateEnd::Stopped;
     }
     // v1.6.1: a named list shows only what it will update. A named package that
@@ -2811,6 +2900,11 @@ fn run_update(realign: bool) -> UpdateEnd {
         if !freeing.is_empty() {
             println!();
             notice(C_BLUE, "Held by a package nothing uses", &freeing);
+        }
+        let stayed = promoted_held_lines(&crate::machine::promote(), &held);
+        if !stayed.is_empty() {
+            println!();
+            notice(C_BLUE, "Promoted, but still on hold", &stayed);
         }
         if !pin_notes.is_empty() {
             notice(C_BLUE, "Held on purpose by another package", &pin_lines(&pin_notes));
@@ -3611,6 +3705,7 @@ fn plan_json(
     labels: &HashMap<String, String>,
     presence: &SourcePresence,
     holds: &crate::config::HoldsConfig,
+    promote: &[String],
 ) -> serde_json::Value {
     use serde_json::json;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -3641,6 +3736,8 @@ fn plan_json(
         // v2.1.5 (F-33, #70): the blocker is a package nothing installed uses.
         v["blocker_unused"] = json!(matches!(r, HeldReason::BlockedByUnused(_)));
         v["locked"] = json!(matches!(r, HeldReason::Locked));
+        // v2.1.6 (F-38, #74): you promoted it and it still waits.
+        v["promoted"] = json!(promote.contains(&u.name));
         v
     }).collect();
     let unknown_rows: Vec<_> = unknown.iter().map(|(u, t)| row(u, t)).collect();
@@ -4960,8 +5057,8 @@ mod output_tests {
     fn the_promote_trade_that_never_settled_now_settles() {
         // Before 2.1.4: y waits on p (kept back) and is demoted; z is promoted
         // and needs y, so y was pulled back to Ready; then demoted again; and so
-        // on until the 16-pass cap. Now y, held by coupling, is not pulled: z
-        // waits with it, and the plan settles in two passes.
+        // on until the 16-pass cap. Now y, sent back once, is stuck and is not pulled
+        // again: z waits with it, and the plan settles in two passes.
         let mut ready = vec![promoted_ready("y"), promoted_ready("z")];
         let mut held = vec![held_for("p", HeldReason::Window)];
         let mut promoted: std::collections::HashSet<String> = ["y", "z"].iter().map(|s| s.to_string()).collect();
@@ -5000,6 +5097,91 @@ mod output_tests {
         assert_eq!(out, Settled { passes: 1, converged: true, moving: Vec::new() });
         assert_eq!(names_ready(&ready), vec!["app", "lib"]);
         assert!(held.is_empty());
+    }
+
+    #[test]
+    fn promoting_a_package_that_is_already_ready_pulls_its_partner_too() {
+        // v2.1.6 (F-38, #74), the 2026-12-15 plan: qt6-base was Ready by date,
+        // baloo still inside its window. `--promote qt6-base` gave an empty
+        // Ready list, because only packages taken out of Held counted.
+        let by_date = (upd("qt6-base", Source::Pacman), Tier::Two, ReadyReason::Expired { days_past_window: 3 });
+        let mut ready = vec![by_date];
+        let mut held = vec![held_for("baloo", HeldReason::Window)];
+        let mut unknown = Vec::new();
+        let promote = vec!["qt6-base".to_string()];
+        let mut promoted = apply_promote(&promote, &mut ready, &mut held, &mut unknown);
+        assert!(promoted.contains("qt6-base"));
+        assert!(matches!(ready[0].2, ReadyReason::Expired { .. }), "its own reason stays");
+        let out = settle_coupling(&mut ready, &mut held, &mut promoted, &[], 16, rule_chain(&[("qt6-base", "baloo")]));
+        assert!(out.converged);
+        assert_eq!(names_ready(&ready), vec!["baloo", "qt6-base"]);
+        assert!(promoted_held_lines(&promote, &held).is_empty());
+    }
+
+    #[test]
+    fn promote_takes_from_held_and_unknown_but_never_locked_or_kept() {
+        let mut ready = Vec::new();
+        let mut held = vec![held_for("a", HeldReason::Window), held_for("b", HeldReason::Locked), held_for("c", HeldReason::KeptBack),
+                            held_for("other", HeldReason::Window)];
+        let mut unknown = vec![(upd("d", Source::Pacman), Tier::Two)];
+        let promote: Vec<String> = ["a", "b", "c", "d"].iter().map(|s| s.to_string()).collect();
+        let promoted = apply_promote(&promote, &mut ready, &mut held, &mut unknown);
+        assert_eq!(names_ready(&ready), vec!["a", "d"]);
+        assert_eq!(promoted.len(), 2);
+        assert!(unknown.is_empty());
+        assert_eq!(held.len(), 3);
+    }
+
+    #[test]
+    fn a_promoted_package_back_on_hold_says_what_it_waits_for() {
+        // v2.1.6 (F-38, #74): never without a word.
+        let on = |p: &str| HeldReason::CoupledTo(p.to_string());
+        let held = vec![held_for("app", on("lib")), held_for("lib", HeldReason::Locked),
+                        held_for("ui", on("mid")), held_for("mid", on("base")),
+                        held_for("tool", on("from-the-aur")), held_for("quiet", HeldReason::Window)];
+        let promote: Vec<String> = ["app", "ui", "tool"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(promoted_held_lines(&promote, &held), vec![
+            "app waits for lib, which you locked: `nog unlock lib` releases it.".to_string(),
+            "ui waits for mid, which itself waits for base.".to_string(),
+            "tool waits for from-the-aur, which has no update of its own yet.".to_string(),
+        ]);
+        assert!(promoted_held_lines(&[], &held).is_empty());
+    }
+
+    #[test]
+    fn promoting_pulls_partners_that_only_wait_for_each_other() {
+        // v2.1.6, the 2026-12-16 plan: libcups needs gnutls; gnutls and
+        // vlc-plugin-gnutls move together, and the plugin is in its window.
+        // gnutls is Ready by date and goes on hold for the plugin first, so a
+        // promote of libcups used to stop there.
+        let mut ready = vec![promoted_ready("libcups"), (upd("gnutls", Source::Pacman), Tier::Three, ReadyReason::Expired { days_past_window: 1 }),
+                             (upd("curl", Source::Pacman), Tier::Three, ReadyReason::Expired { days_past_window: 1 })];
+        let mut held = vec![held_for("vlc-plugin-gnutls", HeldReason::Window), held_for("other", HeldReason::Window)];
+        let mut promoted: std::collections::HashSet<String> = ["libcups".to_string()].into_iter().collect();
+        let out = settle_coupling(&mut ready, &mut held, &mut promoted, &[], 17,
+            rule_chain(&[("libcups", "gnutls"), ("gnutls", "vlc-plugin-gnutls"), ("vlc-plugin-gnutls", "gnutls"), ("curl", "other")]));
+        assert!(out.converged);
+        assert_eq!(names_ready(&ready), vec!["gnutls", "libcups", "vlc-plugin-gnutls"]);
+        assert_eq!(reason_of(&held, "curl"), Some("coupled:other".to_string()), "not promoted: it waits as always");
+    }
+
+    #[test]
+    fn a_promote_that_cannot_happen_moves_nothing_else() {
+        // v2.1.6: glibc pulls its partners in, then turns out to wait for a
+        // locked driver. The partners go back to the hold they had.
+        let mut ready = vec![promoted_ready("glibc"), promoted_ready("vim")];
+        let mut held = vec![held_for("git", HeldReason::Window), held_for("deep", HeldReason::SafetyWait(None)),
+                            held_for("cuda", HeldReason::Window), held_for("driver", HeldReason::Locked), held_for("vim-data", HeldReason::Window)];
+        let mut promoted: std::collections::HashSet<String> = ["glibc", "vim"].iter().map(|s| s.to_string()).collect();
+        let out = settle_coupling(&mut ready, &mut held, &mut promoted, &[], 23,
+            rule_chain(&[("glibc", "git"), ("git", "deep"), ("glibc", "cuda"), ("cuda", "driver"), ("vim", "vim-data")]));
+        assert!(out.converged);
+        assert_eq!(names_ready(&ready), vec!["vim", "vim-data"], "only the promote that can happen");
+        assert_eq!(reason_of(&held, "git"), Some("window".to_string()));
+        assert_eq!(reason_of(&held, "deep"), Some("safety-wait".to_string()));
+        assert_eq!(reason_of(&held, "cuda"), Some("window".to_string()));
+        assert_eq!(reason_of(&held, "glibc"), Some("coupled:cuda".to_string()));
+        assert_eq!(held.len(), 5);
     }
 
     #[test]
