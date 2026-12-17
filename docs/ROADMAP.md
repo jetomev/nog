@@ -2,12 +2,19 @@
 
 *The README carries the upcoming work and the two most recent releases; everything older lives here, newest-first (the [locked convention](../README.md#roadmap)).*
 
-### v2.1.5 — five fixes from real updates (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66))
+### v2.1.6 — programs built with a newer library, and promotes that say what happened (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74))
+
+- [x] A Ready program built after a held library's new version waits with it, when the library does not declare its versions (F-37); replayed over 18 real updates (`scripts/replay-f37.py`): 294 of 1,803 would have waited, 49 of them real breaks
+- [x] A promoted package that was already Ready brings its partners, and nog names any promoted package that stays on hold, with the reason (F-38); a promote that cannot happen moves nothing else
+- [x] 349 → 360 tests, plus the 5 version checks; warnings 6
+- [ ] The maintainer installs the release candidate and runs the test list; then GitHub, the locally built package, and the AUR push
+
+### v2.1.5 — five fixes from real updates (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66)) — released 2026-12-15, on GitHub and the AUR
 
 - [x] Each fix built and tested on its own (2026-12-02, Javier's run 2026-12-04), then combined (2026-12-14)
 - [x] An empty or missing package list stops the plan (F-29); a pinned package waits for the one that pins it and says why (F-28); an unused blocker is named with the way to free it (F-33); promote pulls only partners held by time, and the guard names what kept moving (F-34); nog's own parked settings are pointed out (F-36)
 - [x] 329 → 349 tests, plus the 5 version checks; warnings 6
-- [ ] Javier installs the release candidate and runs the test list; then GitHub, the locally built package, and the AUR push
+- [x] The release candidate installed and the test list run by the maintainer; then GitHub, the locally built package, and the AUR push
 
 ### v2.1.4 — the AUR step's question in its place (F-35 [#72](https://github.com/jetomev/nog/issues/72)) — released 2026-12-08, on the AUR the same night
 

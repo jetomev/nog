@@ -1,6 +1,6 @@
 .\" nog.1 — nog man page
 .\" GNU GPL v3 — see LICENSE
-.TH NOG 1 "December 2026" "nog v2.1.5" "User Commands"
+.TH NOG 1 "December 2026" "nog v2.1.6" "User Commands"
 .
 .SH NAME
 nog \- tier-aware package manager for KognogOS
@@ -538,7 +538,8 @@ and the cache's totals. A program then runs \fBnog clean --only \fIa\fB,\fIb\fR
 The update plan, computed by the same code as a real update and stopped before
 any question or transaction: ready, held (with \fBready_on\fR,
 \fBkept_back\fR, \fBcoupled_to\fR and, since v2.1.5, \fBblocker_unused\fR: true when
-the package it waits on is one nothing installed uses), unknown, the sources,
+the package it waits on is one nothing installed uses; and, since v2.1.6,
+\fBpromoted\fR: true when you promoted it and it still has to wait), unknown, the sources,
 and each tier's hold days. When a repository's package list is missing or empty
 (v2.1.5), nog prints no plan, says why on stderr and exits 1.
 .TP
@@ -554,6 +555,10 @@ With \fB\-\-promote\fR, a held one named in both goes in.
 .B nog update \-\-promote \fIa\fR,\fIb\fR
 Make these held packages ready now; they install with the rest. A partner the
 coupling rules say must move with one is promoted too ("promoted with ...").
+Since v2.1.6 that includes partners of a package that was already ready, and
+partners that only wait for each other. A promoted package that still has to
+wait is named under the tables with the reason, and nothing else moves because
+of it.
 \fB\-\-keep\fR wins over \fB\-\-promote\fR.
 .TP
 .B nog update \-\-keep \fIa\fR,\fIb\fR
@@ -987,6 +992,18 @@ nothing until its user's hold ends. Found on 2026-11-11: simdjson
 \fB.so.34\fR \(-> \fB.so.36\fR went in while nodejs was held, and
 \fBnode\fR would not start; libmupdf did the same to zathura's PDF plugin.
 The way through is \fBnog update --promote nodejs\fR.
+.SS Programs built with a newer library (v2.1.6, F-37, issue #73)
+The same gap from the other side: the library is held and the program is
+Ready. A Ready package that uses a library of a held package, and was built
+after that package's new version came out, waits with it ("coupled to
+simdjson"). Only libraries the held package does not declare count; the soname
+rules cover the declared ones. A rebuild of the same version, or a program built
+before the new library, holds nothing, and the C and C++ runtimes are left to
+the linchpin rule. It errs toward a wait: most programs would have run with the
+older library, but the package data does not say which. Found on 2026-12-08
+(nodejs ahead of simdjson, \fBnode\fR would not start) and 2026-12-12 (KDE
+libraries ahead of Qt). Not seen: a library the program starts using only in its
+new version. The way through is \fBnog update --promote simdjson\fR.
 .SS Groups (advanced)
 The optional
 .B [groups]
