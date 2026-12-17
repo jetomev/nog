@@ -902,6 +902,12 @@ pub fn undeclared_libs(shipped: &[String], declared: &[String]) -> Vec<String> {
 /// A user with no update pending, or one built before, holds nothing: Arch
 /// rebuilds every user of a library whose number changes. It errs toward a
 /// wait when the number did not change, never toward a broken program.
+///
+/// `RUNTIMES` never wait here (F-39, #75). Nearly everything links glibc, which
+/// declares nothing, so some held package was always built after it and its wait
+/// started over each time: on 2026-12-16, past its own 30 days, it read
+/// `29 days · coupled to vulkan-icd-loader`. Their library names stay the same
+/// and a newer one runs programs built for an older one.
 pub fn undeclared_soname_demotions(
     ready: &[CouplingPkg],
     held: &[CouplingPkg],
@@ -909,6 +915,9 @@ pub fn undeclared_soname_demotions(
 ) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Vec::new();
     for cand in ready {
+        if RUNTIMES.contains(&cand.name.as_str()) {
+            continue;
+        }
         let Some(libs) = data.shipped_libs.get(&cand.name) else { continue };
         if upstream(&cand.old_version) == upstream(&cand.new_version) {
             continue;
@@ -931,8 +940,8 @@ pub fn undeclared_soname_demotions(
     out
 }
 
-/// The packages the built-against rule (F-37) leaves alone: the C and C++
-/// runtimes. Nearly every program links them, so one held point release would
+/// The packages both undeclared-library rules leave alone (F-37, F-39): the C
+/// and C++ runtimes. Nearly every program links them, so one held point release would
 /// hold the whole queue, and the linchpin rule (#5) already watches the moves
 /// of theirs that matter.
 const RUNTIMES: [&str; 8] = ["glibc", "gcc-libs", "libgcc", "libstdc++", "lib32-glibc", "lib32-gcc-libs", "lib32-libgcc", "lib32-libstdc++"];
@@ -2764,6 +2773,33 @@ mod tests {
             undeclared_libs(&["libsimdjson.so=34-64".into(), "libfoo.so=1-32".into()], &["libsimdjson.so=34-64".into()]),
             vec!["libfoo.so=1-32".to_string()]
         );
+    }
+
+    /// The plain `nog update` of 2026-12-16 (F-39, #75): glibc past its own wait,
+    /// vulkan-icd-loader held, built eight days later and linking it.
+    #[test]
+    fn glibc_does_not_wait_for_a_program_that_uses_it() {
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut data = SonameData::default();
+        for n in ["glibc", "vulkan-icd-loader"] {
+            data.installed_provides.insert(n.into(), vec![]);
+            data.new_provides.insert(n.into(), vec![]);
+        }
+        data.shipped_libs.insert("glibc".into(), v(&["libc.so=6-64"]));
+        data.linked_by.insert("libc.so=6-64".into(), v(&["vulkan-icd-loader"]));
+        data.new_built.insert("glibc".into(), 1796753183);
+        data.new_built.insert("vulkan-icd-loader".into(), 1797417822);
+        let mut ready = vec![pkg("glibc", "2.44+r50+g1848099f063e-1", "2.44+r95+ga19add984c22-1", None, 0)];
+        let held = vec![pkg("vulkan-icd-loader", "1.4.369.0-1", "1.4.370.0-1", None, 29)];
+        assert!(coupling_demotions(&ready, &held, &data).is_empty());
+        // Any other library in its place still waits.
+        ready[0].name = "simdjson".into();
+        for m in [&mut data.installed_provides, &mut data.new_provides] {
+            m.insert("simdjson".into(), vec![]);
+        }
+        data.shipped_libs.insert("simdjson".into(), v(&["libc.so=6-64"]));
+        data.new_built.insert("simdjson".into(), 1796753183);
+        assert_eq!(undeclared_soname_demotions(&ready, &held, &data).len(), 1);
     }
 
     #[test]

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Dry run of nog 2.1.6 (F-37 #73, F-38 #74) on THIS desktop, read only. The installed nog and the
+# Dry run of nog 2.1.6 (F-37 #73, F-38 #74, F-39 #75) on THIS desktop, read only. The installed nog and the
 # freshly built one each print their plan (`nog update --json`, stops before any question) from the
 # same copy of the hold record in a throwaway HOME; sudo is a stand-in that refuses at once.
 # Nothing is installed. 2.1.6 holds more on purpose, so the plans differ: the difference is shown.
 #
-#   P1  nothing becomes Ready that was not; every newly held package names what it waits for, and
+#   P1  nothing becomes Ready that was not, except the C and C++ runtimes (F-39); every newly held package names what it waits for, and
 #       that package is itself held (F-37)
 #   P2  `--promote` of a package that is past its own window but waits for a partner brings both to
 #       Ready (F-38)
@@ -49,13 +49,17 @@ H = {e["name"]: e for e in new["held"]}
 print("\n################ P1: what 2.1.6 holds that the old one did not")
 for b in ("ready", "held", "unknown"): print(f"  {b:8} {len(old[b]):4} -> {len(new[b]):4}")
 bad = 0
-for n in sorted(R(new) - R(old)): print(f"  FAIL: newly ready {n}"); bad = 1
+RUNTIMES = {p + n for p in ("", "lib32-") for n in ("glibc", "gcc-libs", "libgcc", "libstdc++")}
+was = {e["name"]: e for e in old["held"]}
+for n in sorted(R(new) - R(old)):
+    ok = n in RUNTIMES and was.get(n, {}).get("coupled_to")
+    print(f"  {'ok  ' if ok else 'FAIL'} newly ready {n}: was {was.get(n, {}).get('note')}"); bad |= not ok
 more = sorted(R(old) - R(new))
 for n in more:
     p = H.get(n, {}).get("coupled_to") or ""
     ok = p in H or "blocked by" in H.get(n, {}).get("note", "")
     print(f"  {'ok  ' if ok else 'FAIL'} {n}: {H.get(n, {}).get('note')}"); bad |= not ok
-if not more: print("  the same plan today")
+if not more: print("  nothing newly held")
 pick = [n for n in more if H[n].get("coupled_to") and not H[H[n]["coupled_to"]].get("locked")]
 open(sys.argv[3], "w").write(f"{pick[0]} {H[pick[0]]['coupled_to']}" if pick else "")
 sys.exit(bad)
