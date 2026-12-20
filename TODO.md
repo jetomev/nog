@@ -8,6 +8,9 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 ---
 
+## 2026-12-20 · Godot's export templates (from Cyberbrawling)
+- [ ] **F-40** (issue not filed yet): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Draft: `testing/F-40-issue-draft.md` · on the Home Desk: nog-02
+
 ## 2026-12-16 · v2.1.6: released (GitHub + AUR)
 - [ ] **A full real update with the final build:** only the first release candidate did one. glibc and lib32-glibc are Ready since F-39, so the next `nog update` brings them · on the Home Desk: nog-01
 - [ ] **nogForge may use two things** (its own room decides): the new `promoted` field, and that one promote can bring many partners (78 others at the median on 12-16)
