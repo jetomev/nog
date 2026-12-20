@@ -9,11 +9,11 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 ---
 
 ## 2026-12-16 · v2.1.6: released (GitHub + AUR)
-- [ ] **A full real update with the final build:** only the first release candidate did one. glibc and lib32-glibc are Ready since F-39, so the next `nog update` brings them
+- [ ] **A full real update with the final build:** only the first release candidate did one. glibc and lib32-glibc are Ready since F-39, so the next `nog update` brings them · on the Home Desk: nog-01
 - [ ] **nogForge may use two things** (its own room decides): the new `promoted` field, and that one promote can bring many partners (78 others at the median on 12-16)
 
 ## 2026-12-08 · after v2.1.4
-- [ ] **Matrix 2.4 (deferred)** (`testing/20261208 - Test Matrix for nog v2-1-4.md`): on the next update with an AUR package Ready, the question sits under its table. Then 2.3/2.5 and the tally
+- [ ] **Matrix 2.4 (deferred)** (`testing/20261208 - Test Matrix for nog v2-1-4.md`): on the next update with an AUR package Ready, the question sits under its table. Then 2.3/2.5 and the tally · on the Home Desk: nog-01 (same run)
 - [ ] **kognogos-dev → 2.1.5** (it ran 2.1.3 on 12-14): IT Manager's room does it with Javier (his word, 12-15); nothing to do here
 
 ## Later · 1.x (after KognogOS 1.0)
