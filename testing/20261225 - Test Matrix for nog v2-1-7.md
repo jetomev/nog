@@ -1,0 +1,38 @@
+# Test Matrix for nog v2.1.7
+
+*Fri 12/25/2026. One finding from a real update: F-41 [#76](https://github.com/jetomev/nog/issues/76) an update that takes away a name another package needs no longer stops the whole run: the package that brings the name back comes in with it, or the update waits and nog says why. Roll up with `python3 testing/tally-matrix.py "<this file>"`.*
+
+## §1 · Baseline (Claude, on the desktop, nothing installed)
+
+| # | Check | Expected | Result | Notes |
+|---|---|---|---|---|
+| 1.1 | `cargo test --release --locked` | all pass, count reported | PASS | 377 passed + 7 ignored (361 + 6 at 2.1.6), plus the 5 version checks |
+| 1.2 | Warnings | cargo's `generated N warnings` | PASS | 6 → 6 |
+| 1.3 | The guard tests fail with the rule switched off | `scripts/guard-check-f41.py`: every part has a failing test, last line OK | PASS | Done after the rule was written, one part off at a time: whole rule 9 fail, each of the other six 1. The first run found one part with no guard (the rule's place in the chain); its test was added the same day |
+| 1.4 | Build path | `strings target/release/nog \| grep CARGO_MANIFEST_DIR` empty | PASS | 0, also in the packaged binary |
+| 1.5 | Replay of past real updates | `replay_past_updates`: only the 12/21 run is caught | PASS | 26 runs; the 12/21 one found, no false alarm |
+| 1.6 | Today's plan against 2.1.6 | `scripts/dry-run-f41.sh`: same decisions, `arrivals` there | PASS | 74 ready, 160 held, 0 unknown in both; nothing arrives today |
+| 1.7 | Version sync | 2.1.7 in Cargo.toml, Cargo.lock, nog.conf, nog.1, README | PASS | the `doc_agreement` tests |
+| 1.8 | `man --warnings -l nog.1` | no warnings | PASS | |
+| 1.9 | The release candidate | `scripts/make-rc-package.sh 1` with the AUR recipe and every test, last line OK | PASS | `dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst` from `af3587f`, 377 + 5 tests inside the recipe |
+
+## §2 · Real installs in the test machine (Claude, `scripts/vm-run-f41.sh`)
+
+Stand-in packages with the real names and versions, in the KognogOS VM, put back afterwards.
+
+| # | Case | Expected | Result | Notes |
+|---|---|---|---|---|
+| 2.1 | nog 2.1.6, the update of 12/21 | pacman refuses, nothing moves | PASS | the bug as it happened |
+| 2.2 | 2.1.7, nothing brings the name back | the update waits, the package that needs the name is named | PASS | |
+| 2.3 | 2.1.7, the package that brings it back needs a held one | it waits with the held one | PASS | with openssl |
+| 2.4 | 2.1.7, dotnet-runtime-10.0 is available | it comes in within the same pacman step and pinta keeps its dependency | PASS | marked as a dependency; dotnet-runtime still counts as asked for; a second look brings in nothing |
+
+Not tested: the real .NET packages in the VM, and a real update in which something arrives on this desktop (nothing in today's plan does).
+
+## §3 · The maintainer's test (the release candidate, on this desktop)
+
+| # | Step | Line to copy | You should see | Result | Notes |
+|---|---|---|---|---|---|
+| 3.1 | Install the test package | `nog install ~/Programs/nog/dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst` | one package in the table, nog 2.1.6-1 → 2.1.7rc1-1; it ends with thanks and the log | | |
+| 3.2 | Ask nog its version | `nog --version` | nog 2.1.7 | | |
+| 3.3 | Run a normal update | `nog update` | the usual tables, then the update finishes with thanks and the log; pacman refuses nothing | | |

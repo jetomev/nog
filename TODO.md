@@ -9,8 +9,11 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 ---
 
 ## 2026-12-21 · .NET 11 broke a run (Javier, promoting Claude in nogForge)
-- [ ] **F-41** [#76](https://github.com/jetomev/nog/issues/76): `dotnet-runtime` 11 dropped the name `dotnet-runtime-10.0` that `pinta` needs, and pacman refused the whole run. **Fixed in the code 2026-12-25** (`src/arrivals.rs`), not released: the new package comes in during the same step, or the update waits and says why. Tested: 381 tests; replay of 26 past updates (only 12-21 caught); test VM (`scripts/vm-run-f41.sh`, 2.1.6 refused, the new build went through); desktop dry run (`scripts/dry-run-f41.sh`, plan unchanged).
-  - [ ] v2.1.7: version bump, release candidate, matrix, Javier's test, README (roadmap, coupling list, error section, JSON row, project tree), then GitHub and the AUR
+- [ ] **F-41** [#76](https://github.com/jetomev/nog/issues/76): `dotnet-runtime` 11 dropped the name `dotnet-runtime-10.0` that `pinta` needs, and pacman refused the whole run. **Fixed in the code 2026-12-25** (`src/arrivals.rs`), not released: the new package comes in during the same step, or the update waits and says why. Tested: 382 tests; replay of 26 past updates (only 12-21 caught); test VM (`scripts/vm-run-f41.sh`, 2.1.6 refused, the new build went through); desktop dry run (`scripts/dry-run-f41.sh`, plan unchanged).
+  - [x] v2.1.7: version bump, matrix (`testing/20261225 - Test Matrix for nog v2-1-7.md`, §1 and §2 pass), test package `dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst`
+  - [ ] Javier's test, matrix §3 · on the Home Desk: nog-03
+  - [ ] After his pass: README (roadmap, changelog, coupling list, error section, JSON row, project tree), tag and GitHub release, close #76, then the AUR recipe, his install of it, the AUR, kognogos.org
+  - [ ] The VM snapshot `nog-217-before` stays until the release, then goes
   - [ ] Known gap: packages that come in are in the run's `.log`, not in the CSV history
   - [ ] nogForge could show `arrivals` from `nog update --json` (its own room decides)
 
