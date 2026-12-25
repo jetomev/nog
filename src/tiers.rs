@@ -419,6 +419,7 @@ mod tests {
                 version: None,
                 provides: Vec::new(),
                 depends: Vec::new(),
+                conflicts: Vec::new(),
                 repo: None,
             });
         }

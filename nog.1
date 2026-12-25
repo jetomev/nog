@@ -540,7 +540,11 @@ any question or transaction: ready, held (with \fBready_on\fR,
 \fBkept_back\fR, \fBcoupled_to\fR and, since v2.1.5, \fBblocker_unused\fR: true when
 the package it waits on is one nothing installed uses; and, since v2.1.6,
 \fBpromoted\fR: true when you promoted it and it still has to wait), unknown, the sources,
-and each tier's hold days. When a repository's package list is missing or empty
+and each tier's hold days. Since v2.1.7, \fBarrivals\fR lists the packages not
+installed today that come in with the Ready updates to keep something working
+(\fBname\fR, \fBversion\fR, \fBbrings\fR: the name it brings back,
+\fBneeded_by\fR, \fBdropped_by\fR); it is empty when there are none.
+When a repository's package list is missing or empty
 (v2.1.5), nog prints no plan, says why on stderr and exits 1.
 .TP
 .B nog update \fIa b c\fR
@@ -1007,6 +1011,22 @@ older library, but the package data does not say which. Found on 2026-12-08
 (nodejs ahead of simdjson, \fBnode\fR would not start) and 2026-12-12 (KDE
 libraries ahead of Qt). Not seen: a library the program starts using only in its
 new version. The way through is \fBnog update --promote simdjson\fR.
+.SS Names an update takes away (v2.1.7, F-41, issue #76)
+A package can also answer to other names, and installed packages can depend on
+those. When a Ready repository update no longer answers to a name an installed
+package needs, and nothing staying or moving does, pacman refuses the whole
+transaction. nog looks for what brings the name back. When exactly one new
+repository package does and can go in now, it comes in during the same pacman
+step, marked as a dependency, and nog says so under \fBNew with this
+update\fR. When every package that needs the name is itself waiting for its
+own update, or the package that brings it back needs a held one, the update
+waits with that package (\fB"13 days \(bu coupled to openssl"\fR). Otherwise
+it reads \fBblocked by <package>\fR, naming the one that needs the name; when
+several packages could bring it back, nog lists them and leaves the choice to
+you. Library versions and exact version pins have their own rules above. Found
+on 2026-12-21: \fBdotnet-runtime\fR 11 no longer answered to
+\fBdotnet-runtime-10.0\fR, which \fBpinta\fR needs and which had become a
+package of its own.
 .SS Groups (advanced)
 The optional
 .B [groups]

@@ -1,3 +1,4 @@
+use crate::arrivals;
 use crate::aur::{self, Helper};
 use crate::tiers::{Tier, TierManager};
 use crate::reboot;
@@ -2312,6 +2313,7 @@ fn run_update(realign: bool) -> UpdateEnd {
                     version: None,
                     provides: Vec::new(),
                     depends: Vec::new(),
+                    conflicts: Vec::new(),
                     repo: None,
                 });
             }
@@ -2327,6 +2329,7 @@ fn run_update(realign: bool) -> UpdateEnd {
             version: None,
             provides: Vec::new(),
             depends: Vec::new(),
+            conflicts: Vec::new(),
             repo: None,
         });
     }
@@ -2339,6 +2342,7 @@ fn run_update(realign: bool) -> UpdateEnd {
             version: None,
             provides: Vec::new(),
             depends: Vec::new(),
+            conflicts: Vec::new(),
             repo: None,
         });
     }
@@ -2581,7 +2585,8 @@ fn run_update(realign: bool) -> UpdateEnd {
     // package supplies, (v2.1.2, F-31 #68) new packages pulled in that take over a
     // held package's libraries, (v2.1.3, F-32 #69) libraries a package ships without
     // declaring them, (v2.1.6, F-37 #73) programs built against a held library's
-    // newer version, and interpreter folders; see `holds::coupling_demotions`. Runs
+    // newer version, interpreter folders, exact pins, and (v2.1.7, F-41 #76) names an
+    // update takes away while something needs them; see `holds::coupling_demotions`. Runs
     // last, so it sees the post-realign buckets and feeds the ignore list below.
     //
     // The fourth rule exists because the first three all match on *names*, and
@@ -2597,6 +2602,10 @@ fn run_update(realign: bool) -> UpdateEnd {
     // a fixpoint makes every rule transitive, including any added later.
     // v2.1.5 (F-28, #64): exact pins that hold a package, said in words under the tables.
     let pin_notes: Vec<(holds::Pin, bool)>;
+    // v2.1.7 (F-41, #76): new packages that come in with the update so an installed
+    // one keeps working, and the updates that wait because none can.
+    let arriving: Vec<arrivals::Arrival>;
+    let lost_notes: Vec<arrivals::Lost>;
     {
         // v2.1.5 (F-34, #71), v2.1.6: each package moves Held → Ready at most once
         // (a promote pull) and Ready → Held at most twice (before that pull and
@@ -2626,6 +2635,11 @@ fn run_update(realign: bool) -> UpdateEnd {
                     C_SUBTEXT, C_RESET
                 );
             }
+            let installed_versions: HashMap<String, String> = installed
+                .iter()
+                .filter(|(_, d)| !d.version.is_empty())
+                .map(|(n, d)| (n.clone(), d.version.clone()))
+                .collect();
             let mut data = holds::SonameData {
                 new_provides: packages
                     .iter()
@@ -2651,6 +2665,16 @@ fn run_update(realign: bool) -> UpdateEnd {
                     .iter()
                     .filter(|(_, d)| d.repo.is_some())
                     .map(|(n, d)| (n.clone(), d.builddate))
+                    .collect(),
+                installed_versions,
+                new_versions: packages
+                    .iter()
+                    .filter_map(|(n, d)| d.version.clone().map(|v| (n.clone(), v)))
+                    .collect(),
+                new_conflicts: packages
+                    .iter()
+                    .filter(|(_, d)| !d.conflicts.is_empty())
+                    .map(|(n, d)| (n.clone(), d.conflicts.clone()))
                     .collect(),
                 ..Default::default()
             };
@@ -2790,6 +2814,21 @@ fn run_update(realign: bool) -> UpdateEnd {
                 (pin, pending)
             })
             .collect();
+
+        // v2.1.7 (F-41, #76): read once, from the buckets as they settled.
+        let ready_pkgs: Vec<holds::CouplingPkg> =
+            ready.iter().map(|(u, _, _)| to_coupling(&u.name, u, 0)).collect();
+        let held_pkgs: Vec<holds::CouplingPkg> =
+            held.iter().map(|(u, _, r, _)| to_coupling(&u.name, u, *r)).collect();
+        arriving = arrivals::arrivals(&ready_pkgs, &held_pkgs, &soname_data);
+        lost_notes = held
+            .iter()
+            .zip(&held_pkgs)
+            .filter_map(|((_, _, _, why), pkg)| match why {
+                HeldReason::CoupledTo(p) => arrivals::why_held(pkg, p, &ready_pkgs, &held_pkgs, &soname_data),
+                _ => None,
+            })
+            .collect();
     }
 
     // v2.1.5 (F-33, #70): a `blocked by` whose blocker has no update of its own
@@ -2845,7 +2884,7 @@ fn run_update(realign: bool) -> UpdateEnd {
         .map(|u| (sightings::key(u.source.as_str(), &u.name), source_label(u, &packages)))
         .collect();
     if crate::machine::plan_mode() {
-        crate::machine::emit(&plan_json(&ready, &held, &unknown, &labels, &source_presence, &cfg.holds, &crate::machine::promote()));
+        crate::machine::emit(&plan_json(&ready, &held, &unknown, &labels, &source_presence, &cfg.holds, &crate::machine::promote(), &arriving));
         return UpdateEnd::Stopped;
     }
     // v1.6.1: a named list shows only what it will update. A named package that
@@ -2909,6 +2948,12 @@ fn run_update(realign: bool) -> UpdateEnd {
         if !pin_notes.is_empty() {
             notice(C_BLUE, "Held on purpose by another package", &pin_lines(&pin_notes));
         }
+    }
+    if !lost_notes.is_empty() && !named {
+        notice(C_BLUE, "Held so another package keeps working", &arrivals::lost_lines(&lost_notes));
+    }
+    if !arriving.is_empty() {
+        notice(C_BLUE, "New with this update", &arrivals::arrival_lines(&arriving));
     }
     let _ = (&flatpak_names, &snap_names);
 
@@ -3072,7 +3117,7 @@ fn run_update(realign: bool) -> UpdateEnd {
     // v1.7.0: the plan is ready — say so, and which steps will run
     {
         let mut planned: Vec<(&str, String)> = Vec::new();
-        let n_ready = ready.len() + unknown.iter().filter(|(u, _)| !ignore.contains(&u.name)).count();
+        let n_ready = ready.len() + arriving.len() + unknown.iter().filter(|(u, _)| !ignore.contains(&u.name)).count();
         if ready.iter().any(|(u, _, _)| u.source == Source::Pacman && KEYRINGS.contains(&u.name.as_str())) {
             planned.push(("keys", "New package keys".to_string()));
         }
@@ -3171,8 +3216,9 @@ fn run_update(realign: bool) -> UpdateEnd {
             println!("{}{}{}", C_SUBTEXT, note, C_RESET);
         }
     }
+    let arriving_names: Vec<String> = arriving.iter().map(|a| a.package.clone()).collect();
     crate::events::start("pacman", "Official packages");
-    let pac = pacman::update_excluding(&ignore, update_yes());
+    let pac = pacman::update_excluding(&ignore, &arriving_names, update_yes());
     crate::events::finished("pacman", "Official packages", pac.status.success(),
         &if pac.status.success() { String::new() } else { format!("pacman stopped (status {})", pac.status.code().unwrap_or(-1)) });
     steps.insert(Source::Pacman, StepState::from(&pac));
@@ -3191,6 +3237,12 @@ fn run_update(realign: bool) -> UpdateEnd {
     }
     // v1.5.7 (F-3, #35): pacman refreshed the lists and completed with them.
     sync_db::mark_update_done();
+    if !arriving_names.is_empty() && !pacman::mark_as_dependency(&arriving_names) {
+        enotice(C_PEACH, "Installed, with one mark missing", &[
+            format!("{} went in, but pacman could not note that another package needs it.", arriving_names.join(", ")),
+            format!("Nothing is broken. To set it: sudo pacman -D --asdeps {}", arriving_names.join(" ")),
+        ]);
+    }
 
     // Step 2 — the AUR, by name. Only what nog cleared this run is ever passed,
     // so held AUR packages are not merely ignored, they are never mentioned.
@@ -3706,6 +3758,7 @@ fn plan_json(
     presence: &SourcePresence,
     holds: &crate::config::HoldsConfig,
     promote: &[String],
+    arriving: &[arrivals::Arrival],
 ) -> serde_json::Value {
     use serde_json::json;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -3750,6 +3803,11 @@ fn plan_json(
         "sources": {"aur": word(&presence.aur), "flatpak": word(&presence.flatpak), "snap": word(&presence.snap),
                     "chaotic_aur_off": presence.chaotic_off},
         "ready": ready_rows, "held": held_rows, "unknown": unknown_rows,
+        // v2.1.7 (F-41, #76): new packages that come in so another keeps working.
+        "arrivals": arriving.iter().map(|a| json!({
+            "name": a.package, "version": a.version, "brings": a.need,
+            "needed_by": a.needed_by, "dropped_by": a.dropped_by,
+        })).collect::<Vec<_>>(),
         "holds": {"tier1_days": holds.tier1_days, "tier2_days": holds.tier2_days, "tier3_days": holds.tier3_days},
     })
 }
@@ -3775,6 +3833,14 @@ fn named_problems(only: &[String], pending: &[&str], held: &[(&str, String, Opti
             continue;
         }
         match held.iter().find(|(h, _, _)| *h == n.as_str()) {
+            // v2.1.7 (F-41, #76): naming a partner that has no update of its own
+            // would only stop the next run too.
+            Some((_, note, Some(partner)))
+                if note.starts_with("blocked by") && !pending.contains(partner) && !held.iter().any(|(h, _, _)| h == partner) =>
+            {
+                out.push(format!(
+                    "{} can't go in yet: {} needs the version you have, and has no update of its own waiting.", n, partner))
+            }
             Some((_, note, Some(partner))) => out.push(format!(
                 "{} must go in together with {} ({}). Name both: nog update {} {}",
                 n, partner, note, n, partner)),
@@ -4479,7 +4545,7 @@ mod output_tests {
     fn every_source_has_a_word_and_aur_is_never_blank() {
         let mut pk: HashMap<String, sync_db::PackageDesc> = HashMap::new();
         pk.insert("snapd".into(), sync_db::PackageDesc {
-            builddate: 0, pkgbase: None, version: None, provides: Vec::new(), depends: Vec::new(), repo: Some("extra".into()),
+            builddate: 0, pkgbase: None, version: None, provides: Vec::new(), depends: Vec::new(), conflicts: Vec::new(), repo: Some("extra".into()),
         });
         assert_eq!(source_label(&upd("snapd", Source::Pacman), &pk), "extra");
         assert_eq!(source_label(&upd("snapd", Source::Snap), &pk), "Snap", "the #20 trap: same name, other source");
@@ -4574,9 +4640,35 @@ mod output_tests {
         assert!(named_problems(&only[..1], &["vde2"], &held).is_empty(), "all ready: the run goes on");
     }
 
+    #[test]
+    fn a_blocker_with_no_update_is_not_offered_as_a_partner() {
+        // v2.1.7 (F-41, #76): `nog update dotnet-runtime pinta` would only stop again
+        let only = vec!["dotnet-runtime".to_string()];
+        let held = vec![("dotnet-runtime", held_note(0, &HeldReason::CoupledTo("pinta".into())), Some("pinta"))];
+        assert_eq!(named_problems(&only, &[], &held), [
+            "dotnet-runtime can't go in yet: pinta needs the version you have, and has no update of its own waiting."]);
+    }
+
+    #[test]
+    fn the_plan_says_what_comes_in() {
+        // v2.1.7 (F-41, #76): nogForge reads this; a field is never renamed silently
+        let presence = SourcePresence { aur: Presence::Checked, flatpak: Presence::Absent, snap: Presence::Absent, chaotic_off: false };
+        let holds: crate::config::HoldsConfig = toml::from_str("tier1_days = 30\ntier2_days = 15\ntier3_days = 7").unwrap();
+        let plan = |a: &[arrivals::Arrival]| plan_json(&[], &[], &[], &HashMap::new(), &presence, &holds, &[], a);
+        assert_eq!(plan(&[])["arrivals"], serde_json::json!([]), "always there, empty when nothing comes in");
+        let a = arrivals::Arrival {
+            package: "dotnet-runtime-10.0".into(), version: "10.0.16.sdk116-1".into(), need: "dotnet-runtime-10.0".into(),
+            needed_by: vec!["pinta".into()], dropped_by: "dotnet-runtime".into(),
+        };
+        assert_eq!(plan(&[a])["arrivals"], serde_json::json!([{
+            "name": "dotnet-runtime-10.0", "version": "10.0.16.sdk116-1", "brings": "dotnet-runtime-10.0",
+            "needed_by": ["pinta"], "dropped_by": "dotnet-runtime",
+        }]));
+    }
+
     fn desc(repo: &str, version: &str, provides: &[&str]) -> sync_db::PackageDesc {
         sync_db::PackageDesc { builddate: 0, pkgbase: None, version: Some(version.into()),
-            provides: provides.iter().map(|s| s.to_string()).collect(), depends: Vec::new(), repo: Some(repo.into()) }
+            provides: provides.iter().map(|s| s.to_string()).collect(), depends: Vec::new(), conflicts: Vec::new(), repo: Some(repo.into()) }
     }
 
     #[test]

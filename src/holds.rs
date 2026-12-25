@@ -279,7 +279,7 @@ fn pkgver(version: &str) -> &str {
 /// Of the held packages named in `group`, the one a demoted sibling should wait
 /// on: the longest remaining countdown, ties broken by name so the choice is
 /// stable run-to-run.
-fn longest_held<'a>(group: &[&'a CouplingPkg]) -> Option<&'a CouplingPkg> {
+pub(crate) fn longest_held<'a>(group: &[&'a CouplingPkg]) -> Option<&'a CouplingPkg> {
     group
         .iter()
         .copied()
@@ -442,6 +442,13 @@ pub struct SonameData {
     /// upstream version existed (see `first_new_build`). What the built-against
     /// rule compares a Ready package's build date to.
     pub first_new_built: HashMap<String, u64>,
+    /// v2.1.7 (F-41, #76): installed package -> its version. What a versioned
+    /// need on a package's own name (`foo<2`) is checked against.
+    pub installed_versions: HashMap<String, String>,
+    /// v2.1.7 (F-41, #76): package -> the version the repositories carry.
+    pub new_versions: HashMap<String, String>,
+    /// v2.1.7 (F-41, #76): package -> `%CONFLICTS%` of that version.
+    pub new_conflicts: HashMap<String, Vec<String>>,
 }
 
 /// Every soname some pending candidate would stop providing.
@@ -483,7 +490,7 @@ pub fn dropped_sonames(data: &SonameData, candidates: &[&str]) -> Vec<String> {
 /// Entries carrying `<` or `>` are ranges rather than exact soname matches and
 /// are left alone: pacman can satisfy those from more than one version, so a
 /// bump does not necessarily break them.
-fn is_soname(entry: &str) -> bool {
+pub(crate) fn is_soname(entry: &str) -> bool {
     if entry.contains('<') || entry.contains('>') {
         return false;
     }
@@ -493,7 +500,7 @@ fn is_soname(entry: &str) -> bool {
     }
 }
 
-fn soname_set(list: Option<&Vec<String>>) -> HashSet<&str> {
+pub(crate) fn soname_set(list: Option<&Vec<String>>) -> HashSet<&str> {
     list.map(|v| v.iter().map(|s| s.as_str()).filter(|s| is_soname(s)).collect())
         .unwrap_or_default()
 }
@@ -621,7 +628,7 @@ pub fn soname_coupling_demotions(
 
 /// Is this an exact versioned entry (`libcrypto.so=4-64`, `java-runtime=21`)?
 /// Ranges are left out for the reason `is_soname` gives.
-fn is_versioned(entry: &str) -> bool {
+pub(crate) fn is_versioned(entry: &str) -> bool {
     entry.contains('=') && !entry.contains('<') && !entry.contains('>')
 }
 
@@ -746,7 +753,7 @@ pub fn needs_coupling_demotions(
 
 /// The name a dependency entry asks for, its version constraint dropped:
 /// `openssl-3`, `libcrypto.so=4-64` -> `libcrypto.so`, `glibc>=2.44` -> `glibc`.
-fn dep_name(entry: &str) -> &str {
+pub(crate) fn dep_name(entry: &str) -> &str {
     entry.split(['<', '>', '=']).next().unwrap_or(entry)
 }
 
@@ -1122,6 +1129,7 @@ pub fn coupling_demotions(
         .chain(built_against_demotions(ready, held, soname))
         .chain(module_dir_coupling_demotions(ready, held, soname))
         .chain(exact_pin_demotions(ready, held, soname))
+        .chain(crate::arrivals::lost_name_demotions(ready, held, soname))
     {
         if claimed.insert(name.clone()) {
             out.push((name, partner));
@@ -1440,6 +1448,7 @@ mod tests {
             version: version.map(|v| v.to_string()),
             provides: Vec::new(),
             depends: Vec::new(),
+            conflicts: Vec::new(),
             repo: None,
         });
         m
@@ -2823,6 +2832,7 @@ mod tests {
     // v2.1.5 (F-33, #70): the litehtml0.9 shape from this desktop.
     fn desc(provides: &[&str], depends: &[&str], optdepends: &[&str], as_dependency: bool) -> crate::local_db::InstalledDesc {
         crate::local_db::InstalledDesc {
+            version: String::new(),
             provides: provides.iter().map(|s| s.to_string()).collect(),
             depends: depends.iter().map(|s| s.to_string()).collect(),
             optdepends: optdepends.iter().map(|s| s.to_string()).collect(),

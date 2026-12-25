@@ -1,6 +1,7 @@
 mod snap;
 mod flatpak;
 mod handoff;
+mod arrivals;
 mod aur;
 mod cache;
 mod commands;

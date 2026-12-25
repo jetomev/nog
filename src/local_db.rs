@@ -27,6 +27,8 @@ const LOCAL_DB_DIR: &str = "/var/lib/pacman/local";
 /// The two dependency-graph fields of one installed package.
 #[derive(Debug, Clone, Default)]
 pub struct InstalledDesc {
+    /// v2.1.7 (F-41, #76): `%VERSION%`. Empty when the field is missing.
+    pub version: String,
     /// `%PROVIDES%` — includes sonames such as `libbluray.so=3-64` alongside
     /// plain virtual-package names such as `sh`. Kept verbatim; the caller
     /// decides what a soname looks like.
@@ -81,6 +83,7 @@ pub fn load_installed() -> HashMap<String, InstalledDesc> {
 /// entry it cannot use.
 fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
     let mut name: Option<String> = None;
+    let mut version = String::new();
     let mut provides: Vec<String> = Vec::new();
     let mut depends: Vec<String> = Vec::new();
     let mut optdepends: Vec<String> = Vec::new();
@@ -99,6 +102,7 @@ fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
         }
         match key {
             Some("%NAME%") if name.is_none() => name = Some(t.to_string()),
+            Some("%VERSION%") => version = t.to_string(),
             Some("%PROVIDES%") => provides.push(t.to_string()),
             Some("%DEPENDS%") => depends.push(t.to_string()),
             Some("%OPTDEPENDS%") => optdepends.push(t.split(':').next().unwrap_or(t).trim().to_string()),
@@ -107,7 +111,7 @@ fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
         }
     }
 
-    name.map(|n| (n, InstalledDesc { provides, depends, optdepends, as_dependency }))
+    name.map(|n| (n, InstalledDesc { version, provides, depends, optdepends, as_dependency }))
 }
 
 /// Who actually links a set of sonames, read from the binaries themselves
@@ -410,6 +414,7 @@ libbluray.so=3-64
     fn reads_name_provides_and_depends() {
         let (name, d) = parse_desc(DESC).expect("desc should parse");
         assert_eq!(name, "libbluray");
+        assert_eq!(d.version, "1.4.1-1");
         assert_eq!(d.provides, vec!["libbluray.so=3-64"]);
         assert_eq!(d.depends, vec!["glibc", "libxml2"]);
     }
@@ -431,6 +436,7 @@ libbluray.so=3-64
         assert_eq!(name, "foo");
         assert!(d.provides.is_empty());
         assert!(d.depends.is_empty());
+        assert!(d.version.is_empty());
     }
 
     #[test]

@@ -197,16 +197,55 @@ pub fn sudo_ready_unattended() -> bool {
 }
 
 /// `yes` (v2.1.0, F-20 #56): `nog update --yes` answers pacman's question too.
-pub fn update_excluding(excluded: &[String], yes: bool) -> crate::handoff::Handoff {
+/// `arriving` (v2.1.7, F-41 #76): new packages that must go in with the update,
+/// named in the same command so it is one transaction.
+pub fn update_excluding(excluded: &[String], arriving: &[String], yes: bool) -> crate::handoff::Handoff {
     let mut cmd = crate::machine::sudo();
-    cmd.args(["pacman", "-Syu"]);
+    cmd.args(update_args(excluded, arriving, yes));
+    crate::handoff::run_on_screen(&mut cmd, "sudo pacman")
+}
+
+/// Pure. The one pacman command an update is.
+fn update_args(excluded: &[String], arriving: &[String], yes: bool) -> Vec<String> {
+    let mut args = vec!["pacman".to_string(), "-Syu".to_string()];
     if yes {
-        cmd.arg("--noconfirm");
+        args.push("--noconfirm".into());
     }
     if !excluded.is_empty() {
-        cmd.args(["--ignore", &excluded.join(",")]);
+        args.extend(["--ignore".to_string(), excluded.join(",")]);
     }
-    crate::handoff::run_on_screen(&mut cmd, "sudo pacman")
+    if !arriving.is_empty() {
+        args.push("--".into());
+        args.extend(arriving.iter().cloned());
+    }
+    args
+}
+
+#[cfg(test)]
+mod update_args_tests {
+    use super::update_args;
+
+    #[test]
+    fn what_comes_in_is_named_in_the_same_command() {
+        let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(update_args(&[], &[], false), s(&["pacman", "-Syu"]));
+        assert_eq!(
+            update_args(&s(&["mesa", "zlib"]), &s(&["dotnet-runtime-10.0"]), true),
+            s(&["pacman", "-Syu", "--noconfirm", "--ignore", "mesa,zlib", "--", "dotnet-runtime-10.0"])
+        );
+    }
+}
+
+/// v2.1.7 (F-41, #76): packages nog brought in for another package count as
+/// dependencies, so they are cleaned up once nothing needs them. A step of its
+/// own because `--asdeps` on the update would mark every package in it.
+pub fn mark_as_dependency(names: &[String]) -> bool {
+    crate::machine::sudo()
+        .args(["pacman", "-D", "-q", "--asdeps", "--"])
+        .args(names)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 /// v1.5.6 (#31): install the keyring packages on their own, before anything
