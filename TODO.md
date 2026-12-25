@@ -8,10 +8,17 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 ---
 
+## Waiting for Javier
+*In this order. The details are in the dated sections below.*
+- [ ] **Run a normal `nog update` on the desktop with the 2.1.7 test version** (installed 12-25 at 13:06, `nog --version` says 2.1.7). It is a real update: 75 packages were ready that afternoon. Needed from him: how it ended, or the lines that look wrong. Good = the usual lists, thanks and the log at the end, pacman refuses nothing. The new fix has nothing to do on this PC today, so not seeing it is fine. My pick: run it when he has time to sit with it; it is the last check before the release (matrix row 3.3, nog-03)
+- [ ] **Then: may 2.1.7 go out on GitHub?** (README, signed tag, release, close #76.) Not asked yet, nothing is public as a release. Needed: his yes, and his key's password for the signing. My pick: yes, once the update above went well
+- [ ] **Then: install the final package, and a separate yes for the AUR and the kognogos.org card.** The AUR always comes last, after his own install
+- [ ] **May the Godot draft be posted as issue F-40 on nog's public GitHub, as written?** (`testing/F-40-issue-draft.md`.) It says Godot and its export templates can update on different days, which breaks exporting a game. It can be answered any time, it does not wait for 2.1.7. Needed: yes, or what to change. My pick: yes (nog-02)
+
 ## 2026-12-21 · .NET 11 broke a run (Javier, promoting Claude in nogForge)
 - [ ] **F-41** [#76](https://github.com/jetomev/nog/issues/76): `dotnet-runtime` 11 dropped the name `dotnet-runtime-10.0` that `pinta` needs, and pacman refused the whole run. **Fixed in the code 2026-12-25** (`src/arrivals.rs`), not released: the new package comes in during the same step, or the update waits and says why. Tested: 382 tests; replay of 26 past updates (only 12-21 caught); test VM (`scripts/vm-run-f41.sh`, 2.1.6 refused, the new build went through); desktop dry run (`scripts/dry-run-f41.sh`, plan unchanged).
   - [x] v2.1.7: version bump, matrix (`testing/20261225 - Test Matrix for nog v2-1-7.md`, §1 and §2 pass), test package `dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst`
-  - [ ] **Waiting for Javier:** run a normal `nog update` with the 2.1.7 test version (installed 12-25, matrix 3.1 and 3.2 pass); how did it do? Row 3.3 (nog-03)
+  - [ ] His real update with the test version, row 3.3 (see Waiting for Javier); rows 3.1 and 3.2 pass
   - [ ] After his pass: README (roadmap, changelog, coupling list, error section, JSON row, project tree), tag and GitHub release, close #76, then the AUR recipe, his install of it, the AUR, kognogos.org
   - [ ] The VM snapshot `nog-217-before` stays until the release, then goes
   - [ ] Known gap: packages that come in are in the run's `.log`, not in the CSV history
@@ -19,10 +26,9 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 ## 2026-12-20 · Godot's export templates (from Cyberbrawling)
 - [ ] **F-40** (issue not filed yet): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Draft: `testing/F-40-issue-draft.md`
-  - [ ] **Waiting for Javier:** can the draft be posted as issue F-40 on nog's public GitHub, as written? (nog-02)
+  - [ ] Post the issue on his yes (see Waiting for Javier), then the rule itself
 
-## 2026-12-16 · v2.1.6: released (GitHub + AUR)
-- [x] **A full real update with the final build** (Javier, Desk nog-01, answered 12-24: "We did already, and went through some improvements"): glibc + lib32-glibc landed in the plain `nog update` of 12-20 14:13 (exit 0), which also built one AUR package, cliamp; 12-21 pacman refused a `--promote claude-desktop` run on .NET 11, which became F-41 #76 (fixed by hand); 12-22 02:18 the same promote went through (exit 0, 122 packages plus one snap): claude-desktop was held 4 days with mesa, and the promote brought its partners along early, on purpose. Moves to DONE at the next wrap.
+## 2026-12-16 · after v2.1.6
 - [ ] **nogForge may use two things** (its own room decides): the new `promoted` field, and that one promote can bring many partners (78 others at the median on 12-16)
 
 ## 2026-12-08 · after v2.1.4
