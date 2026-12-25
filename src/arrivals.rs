@@ -490,6 +490,15 @@ mod tests {
     }
 
     #[test]
+    fn the_rule_is_in_the_chain_with_the_others() {
+        // Without this, dropping the line from `holds::coupling_demotions` failed no test.
+        let (ready, mut d) = dotnet();
+        d.new_built.remove("dotnet-runtime-10.0");
+        d.new_provides.remove("dotnet-runtime-10.0");
+        assert_eq!(crate::holds::coupling_demotions(&ready, &[], &d), pair("dotnet-runtime", "pinta"));
+    }
+
+    #[test]
     fn choosing_between_two_packages_is_the_users() {
         let (ready, mut d) = dotnet();
         d.new_built.remove("dotnet-runtime-10.0");
