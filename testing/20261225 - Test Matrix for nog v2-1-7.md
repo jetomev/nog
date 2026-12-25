@@ -33,6 +33,6 @@ Not tested: the real .NET packages in the VM, and a real update in which somethi
 
 | # | Step | Line to copy | You should see | Result | Notes |
 |---|---|---|---|---|---|
-| 3.1 | Install the test package | `nog install ~/Programs/nog/dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst` | one package in the table, nog 2.1.6-1 → 2.1.7rc1-1; it ends with thanks and the log | | |
-| 3.2 | Ask nog its version | `nog --version` | nog 2.1.7 | | |
+| 3.1 | Install the test package | `nog install ~/Programs/nog/dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst` | one package in the table, nog 2.1.6-1 → 2.1.7rc1-1; it ends with thanks and the log | PASS | 12/25 13:06, nog 2.1.6-1 → 2.1.7rc1-1, one package; tier-pins.toml keeps the user's edits, no .pacnew |
+| 3.2 | Ask nog its version | `nog --version` | nog 2.1.7 | PASS | `nog 2.1.7` (run by the AI co-developer after the install) |
 | 3.3 | Run a normal update | `nog update` | the usual tables, then the update finishes with thanks and the log; pacman refuses nothing | | |
