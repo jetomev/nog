@@ -15,11 +15,11 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 - [ ] **F-40** (issue not filed yet): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Draft: `testing/F-40-issue-draft.md` · on the Home Desk: nog-02
 
 ## 2026-12-16 · v2.1.6: released (GitHub + AUR)
-- [x] **A full real update with the final build** (Javier, Desk nog-01, answered 12-24: "We did already, and went through some improvements"): glibc + lib32-glibc landed 12-20 (the `--promote claude-desktop` run); 12-21 pacman refused the run on .NET 11, which became F-41 #76 (fixed by hand); 12-22 02:18 the full update finished with exit 0 (about 130 packages, mesa coupling held brave-bin/claude-desktop until mesa moved, snap handed off, reboot advice named lib32-mesa). Moves to DONE at the next wrap.
+- [x] **A full real update with the final build** (Javier, Desk nog-01, answered 12-24: "We did already, and went through some improvements"): glibc + lib32-glibc landed in the plain `nog update` of 12-20 14:13 (exit 0), which also built one AUR package, cliamp; 12-21 pacman refused a `--promote claude-desktop` run on .NET 11, which became F-41 #76 (fixed by hand); 12-22 02:18 the same promote went through (exit 0, 122 packages plus one snap): claude-desktop was held 4 days with mesa, and the promote brought its partners along early, on purpose. Moves to DONE at the next wrap.
 - [ ] **nogForge may use two things** (its own room decides): the new `promoted` field, and that one promote can bring many partners (78 others at the median on 12-16)
 
 ## 2026-12-08 · after v2.1.4
-- [ ] **Matrix 2.4 (deferred)** (`testing/20261208 - Test Matrix for nog v2-1-4.md`): on the next update with an AUR package Ready, the question sits under its table. Then 2.3/2.5 and the tally. Still not seen: the 12-22 run had 0 AUR packages Ready (3 held), and the chaotic-aur ones go through pacman, not the helper
+- [ ] **Matrix 2.4 (deferred)** (`testing/20261208 - Test Matrix for nog v2-1-4.md`): on the next update with an AUR package Ready, the question sits under its table. Then 2.3/2.5 and the tally. Seen on 12-20 14:13 (cliamp, built by yay): in the log the question sits right under its package table. Row still to be filled in
 - [ ] **kognogos-dev → 2.1.5** (it ran 2.1.3 on 12-14): IT Manager's room does it with Javier (his word, 12-15); nothing to do here
 
 ## Later · 1.x (after KognogOS 1.0)
