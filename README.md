@@ -9,7 +9,7 @@
 ![Base: Arch Linux](https://img.shields.io/badge/Base-Arch%20Linux-1793d1.svg)
 ![Language: Rust](https://img.shields.io/badge/Language-Rust-dea584.svg)
 ![Status: Stable](https://img.shields.io/badge/Status-Stable-brightgreen.svg)
-![Version: 2.1.6](https://img.shields.io/badge/Version-2.1.6-purple.svg)
+![Version: 2.1.7](https://img.shields.io/badge/Version-2.1.7-purple.svg)
 [![AUR](https://img.shields.io/aur/version/nog?color=1793d1&cacheSeconds=1801)](https://aur.archlinux.org/packages/nog)
 
 > 🛡 **Security** — every release is GPG-signed and every commit is GitHub-Verified. **[Where We Stand](https://github.com/jetomev/KognogOS/blob/main/docs/where-we-stand.md)** covers our response to the 2026 AUR supply-chain attacks and how to check us yourself.
@@ -448,7 +448,7 @@ General settings, and **the authoritative hold durations**.
 
 ```toml
 [general]
-version = "2.1.6"
+version = "2.1.7"
 log_level = "info"
 
 [paths]

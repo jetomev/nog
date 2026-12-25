@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "nog"
-version = "2.1.6"
+version = "2.1.7"
 dependencies = [
  "clap",
  "flate2",
