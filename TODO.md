@@ -4,14 +4,12 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 **Open items only, newest first, kept under 80 lines.** At each wrap, finished items move to `docs/DONE-YYYY-MM.md` (everything up to 13 Dec 2026 is in `docs/DONE-2026-12.md`). The full story behind each item is in its GitHub issue.
 
-**Where nog stands:** v2.1.7 released on GitHub 26 Dec 2026 (tag signed, GitHub Latest; #76, #77 closed). The AUR still has 2.1.6-1: the final 2.1.7 package is built here and waits for Javier's install.
+**Where nog stands:** v2.1.7 released 26 Dec 2026 (tag signed, GitHub Latest; #76, #77 closed). Installed here from the AUR recipe and pushed to the AUR (2.1.7-1) the same night; the kognogos.org card says what changed.
 
 ---
 
 ## Waiting for Javier
 *In this order. The details are in the dated sections below.*
-- [ ] **Install the final 2.1.7 package here**, built from the published files: `nog install ~/Programs/aur-nog/build-217/nog-2.1.7-1-x86_64.pkg.tar.zst`, then `nog --version` says `nog 2.1.7`. Handed over 12-26
-- [ ] **Then a separate yes for the AUR push and the kognogos.org card.** The AUR recipe is committed in its folder, not pushed. The AUR always comes last, after his own install
 - [ ] **May the Godot draft be posted as issue F-40 on nog's public GitHub, as written?** (`testing/F-40-issue-draft.md`.) It says Godot and its export templates can update on different days, which breaks exporting a game. It can be answered any time, it does not wait for 2.1.7. Needed: yes, or what to change. My pick: yes (nog-02)
 
 ## 2026-12-26 · after v2.1.7
@@ -21,7 +19,7 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 - [ ] **The version-family rule** (three or more packages making the same version step wait together) tied a stand-in to `flac` in the test VM, only because both went 1.5.0 → 1.5.0. It costs a needless wait, never a broken update. Should a rebuild of the same version count as a family?
 - [ ] **Known gap (F-41)**: packages that come in are in the run's `.log`, not in the CSV history
 - [ ] **nogForge could show `arrivals`** from `nog update --json` (its own room decides)
-- [ ] The VM snapshot `nog-217-before` stays until the final package passes, then goes
+- [ ] The VM snapshot `nog-217-before` can go: 2.1.7 is out
 
 ## 2026-12-20 · Godot's export templates (from Cyberbrawling)
 - [ ] **F-40** (issue not filed yet): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Draft: `testing/F-40-issue-draft.md`
