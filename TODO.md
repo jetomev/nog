@@ -4,30 +4,24 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 **Open items only, newest first, kept under 80 lines.** At each wrap, finished items move to `docs/DONE-YYYY-MM.md` (everything up to 13 Dec 2026 is in `docs/DONE-2026-12.md`). The full story behind each item is in its GitHub issue.
 
-**Where nog stands:** v2.1.6 released on GitHub 16 Dec 2026 (tag signed, GitHub Latest; #73, #74, #75 closed). Installed here from the AUR recipe and pushed to the AUR (2.1.6-1) the same night; the kognogos.org card says what changed.
+**Where nog stands:** v2.1.7 released on GitHub 26 Dec 2026 (tag signed, GitHub Latest; #76, #77 closed). The AUR still has 2.1.6-1: the final 2.1.7 package is built here and waits for Javier's install.
 
 ---
 
 ## Waiting for Javier
 *In this order. The details are in the dated sections below.*
-- [ ] **May 2.1.7 go out on GitHub?** (README, signed tag, release, close #76 and #77.) Asked 12-26, after rc2 went in and his update showed the F-42 notice (rows 3.4 to 3.6 pass; everything was on hold, so nothing was installed). Nothing is public as a release. Needed: his yes, and his key's password for the signing. My pick: yes
-- [ ] **Then: install the final package, and a separate yes for the AUR and the kognogos.org card.** The AUR always comes last, after his own install
+- [ ] **Install the final 2.1.7 package here**, built from the published files: `nog install ~/Programs/aur-nog/build-217/nog-2.1.7-1-x86_64.pkg.tar.zst`, then `nog --version` says `nog 2.1.7`. Handed over 12-26
+- [ ] **Then a separate yes for the AUR push and the kognogos.org card.** The AUR recipe is committed in its folder, not pushed. The AUR always comes last, after his own install
 - [ ] **May the Godot draft be posted as issue F-40 on nog's public GitHub, as written?** (`testing/F-40-issue-draft.md`.) It says Godot and its export templates can update on different days, which breaks exporting a game. It can be answered any time, it does not wait for 2.1.7. Needed: yes, or what to change. My pick: yes (nog-02)
 
-## 2026-12-26 · a new driver clashed with the held X server (Javier, promoting Claude)
-- [ ] **F-42** [#77](https://github.com/jetomev/nog/issues/77): `xf86-input-libinput` 1.5.0-3 was Ready while `xorg-server` 26.1.0-4 was Held. The new driver declares `Conflicts: X-ABI-XINPUT_VERSION<26`, the installed server provides `X-ABI-XINPUT_VERSION=24.4`, so pacman refused the whole run (12-25 23:28, status 1). nog's coupling rules do not compare a Ready package's conflicts with what stays installed. **Fixed in the code 2026-12-26** (`src/conflicts.rs`, `d8598b2`), not released: the driver waits with the server and nog says why. Tested: 393 tests; replay of 28 past updates (only 12-25 caught); test VM (`scripts/vm-run-f42.sh`, 2.1.6 refused, the new build went through); desktop dry run. rc2 is on the desktop since 12-26
-  - [ ] Also seen: `nog update claude-desktop --promote claude-desktop` holds Claude as `blocked by mesa`, and naming mesa, lib32-mesa, brave-bin and teams-for-linux too still leaves all five held. Without names the same promote works. Cause not looked into
-  - [ ] Known gap: a brand-new package pulled in as a dependency, which conflicts with something that stays, is not checked
-  - [ ] Seen in the test VM: the version-family rule (three or more packages making the same version step wait together) tied a stand-in to `flac`, only because both went 1.5.0 → 1.5.0. It costs a needless wait, never a broken update. Worth a look: should a rebuild of the same version count as a family?
-
-## 2026-12-21 · .NET 11 broke a run (Javier, promoting Claude in nogForge)
-- [ ] **F-41** [#76](https://github.com/jetomev/nog/issues/76): `dotnet-runtime` 11 dropped the name `dotnet-runtime-10.0` that `pinta` needs, and pacman refused the whole run. **Fixed in the code 2026-12-25** (`src/arrivals.rs`), not released: the new package comes in during the same step, or the update waits and says why. Tested: 382 tests; replay of 26 past updates (only 12-21 caught); test VM (`scripts/vm-run-f41.sh`, 2.1.6 refused, the new build went through); desktop dry run (`scripts/dry-run-f41.sh`, plan unchanged).
-  - [x] v2.1.7: version bump, matrix (`testing/20261225 - Test Matrix for nog v2-1-7.md`, §1 and §2 pass), test package `dist-rc/nog-2.1.7rc1-1-x86_64.pkg.tar.zst`
-  - [x] His real update with the test version, row 3.3: done 12-26 19:26, status 0, with the F-42 driver kept back (the first try, 12-25, was refused by pacman); rows 3.1 and 3.2 pass
-  - [ ] After his pass: README (roadmap, changelog, coupling list, error section, JSON row, project tree), tag and GitHub release, close #76 and #77, then the AUR recipe, his install of it, the AUR, kognogos.org
-  - [ ] The VM snapshot `nog-217-before` stays until the release, then goes
-  - [ ] Known gap: packages that come in are in the run's `.log`, not in the CSV history
-  - [ ] nogForge could show `arrivals` from `nog update --json` (its own room decides)
+## 2026-12-26 · after v2.1.7
+- [ ] **A real update with the final build**: the last one that installed packages ran on rc1. `xf86-input-libinput` and `xorg-server` going in together (F-42 #77) has only been seen in the test VM, with stand-in packages
+- [ ] **Naming packages with promote**: `nog update claude-desktop --promote claude-desktop` holds Claude as `blocked by mesa`, and naming mesa, lib32-mesa, brave-bin and teams-for-linux too still leaves all five held. Without names the same promote works. Cause not looked into
+- [ ] **Known gap (F-42)**: a brand-new package pulled in as a dependency, which conflicts with something that stays, is not checked
+- [ ] **The version-family rule** (three or more packages making the same version step wait together) tied a stand-in to `flac` in the test VM, only because both went 1.5.0 → 1.5.0. It costs a needless wait, never a broken update. Should a rebuild of the same version count as a family?
+- [ ] **Known gap (F-41)**: packages that come in are in the run's `.log`, not in the CSV history
+- [ ] **nogForge could show `arrivals`** from `nog update --json` (its own room decides)
+- [ ] The VM snapshot `nog-217-before` stays until the final package passes, then goes
 
 ## 2026-12-20 · Godot's export templates (from Cyberbrawling)
 - [ ] **F-40** (issue not filed yet): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Draft: `testing/F-40-issue-draft.md`
