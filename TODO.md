@@ -10,7 +10,7 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 
 ## Waiting for Javier
 *In this order. The details are in the dated sections below.*
-- [ ] **May the Godot draft be posted as issue F-40 on nog's public GitHub, as written?** (`testing/F-40-issue-draft.md`.) It says Godot and its export templates can update on different days, which breaks exporting a game. It can be answered any time, it does not wait for 2.1.7. Needed: yes, or what to change. My pick: yes (nog-02)
+- Nothing right now
 
 ## 2026-12-26 · after v2.1.7
 - [ ] **A real update with the final build**: the last one that installed packages ran on rc1. `xf86-input-libinput` and `xorg-server` going in together (F-42 #77) has only been seen in the test VM, with stand-in packages
@@ -22,8 +22,8 @@ nog is the package updater for KognogOS. It holds new packages back for a waitin
 - [ ] The VM snapshot `nog-217-before` can go: 2.1.7 is out
 
 ## 2026-12-20 · Godot's export templates (from Cyberbrawling)
-- [ ] **F-40** (issue not filed yet): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Draft: `testing/F-40-issue-draft.md`
-  - [ ] Post the issue on his yes (see Waiting for Javier), then the rule itself
+- [ ] **F-40** [#78](https://github.com/jetomev/nog/issues/78): `godot` (extra) and `godot-export-templates-linux` (chaotic-aur) are not tied, so their holds can split and a Godot update lands without its templates. Fix shape: a coupling rule for declared version-locked pairs. The template folder Godot does not read is KognogOS's part, not nog's. Posted 12-26 on his yes
+  - [ ] The rule itself: not started
 
 ## 2026-12-16 · after v2.1.6
 - [ ] **nogForge may use two things** (its own room decides): the new `promoted` field, and that one promote can bring many partners (78 others at the median on 12-16)
