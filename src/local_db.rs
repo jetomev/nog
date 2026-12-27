@@ -40,6 +40,8 @@ pub struct InstalledDesc {
     /// v2.1.5 (F-33, #70): `%REASON%` is 1 — installed to serve another
     /// package, not asked for by name.
     pub as_dependency: bool,
+    /// v2.1.7 (F-42, #77): `%CONFLICTS%`, verbatim.
+    pub conflicts: Vec<String>,
 }
 
 /// Read every installed package's `%PROVIDES%` and `%DEPENDS%`.
@@ -88,6 +90,7 @@ fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
     let mut depends: Vec<String> = Vec::new();
     let mut optdepends: Vec<String> = Vec::new();
     let mut as_dependency = false;
+    let mut conflicts: Vec<String> = Vec::new();
 
     let mut key: Option<&str> = None;
     for line in contents.lines() {
@@ -106,12 +109,13 @@ fn parse_desc(contents: &str) -> Option<(String, InstalledDesc)> {
             Some("%PROVIDES%") => provides.push(t.to_string()),
             Some("%DEPENDS%") => depends.push(t.to_string()),
             Some("%OPTDEPENDS%") => optdepends.push(t.split(':').next().unwrap_or(t).trim().to_string()),
+            Some("%CONFLICTS%") => conflicts.push(t.to_string()),
             Some("%REASON%") => as_dependency = t == "1",
             _ => {}
         }
     }
 
-    name.map(|n| (n, InstalledDesc { version, provides, depends, optdepends, as_dependency }))
+    name.map(|n| (n, InstalledDesc { version, provides, depends, optdepends, as_dependency, conflicts }))
 }
 
 /// Who actually links a set of sonames, read from the binaries themselves

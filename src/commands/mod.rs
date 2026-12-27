@@ -1,4 +1,5 @@
 use crate::arrivals;
+use crate::conflicts;
 use crate::aur::{self, Helper};
 use crate::tiers::{Tier, TierManager};
 use crate::reboot;
@@ -2314,6 +2315,7 @@ fn run_update(realign: bool) -> UpdateEnd {
                     provides: Vec::new(),
                     depends: Vec::new(),
                     conflicts: Vec::new(),
+                    replaces: Vec::new(),
                     repo: None,
                 });
             }
@@ -2330,6 +2332,7 @@ fn run_update(realign: bool) -> UpdateEnd {
             provides: Vec::new(),
             depends: Vec::new(),
             conflicts: Vec::new(),
+            replaces: Vec::new(),
             repo: None,
         });
     }
@@ -2343,6 +2346,7 @@ fn run_update(realign: bool) -> UpdateEnd {
             provides: Vec::new(),
             depends: Vec::new(),
             conflicts: Vec::new(),
+            replaces: Vec::new(),
             repo: None,
         });
     }
@@ -2585,8 +2589,9 @@ fn run_update(realign: bool) -> UpdateEnd {
     // package supplies, (v2.1.2, F-31 #68) new packages pulled in that take over a
     // held package's libraries, (v2.1.3, F-32 #69) libraries a package ships without
     // declaring them, (v2.1.6, F-37 #73) programs built against a held library's
-    // newer version, interpreter folders, exact pins, and (v2.1.7, F-41 #76) names an
-    // update takes away while something needs them; see `holds::coupling_demotions`. Runs
+    // newer version, interpreter folders, exact pins, (v2.1.7, F-41 #76) names an
+    // update takes away while something needs them, and (v2.1.7, F-42 #77) updates that
+    // cannot sit beside a package that stays installed; see `holds::coupling_demotions`. Runs
     // last, so it sees the post-realign buckets and feeds the ignore list below.
     //
     // The fourth rule exists because the first three all match on *names*, and
@@ -2606,6 +2611,8 @@ fn run_update(realign: bool) -> UpdateEnd {
     // one keeps working, and the updates that wait because none can.
     let arriving: Vec<arrivals::Arrival>;
     let lost_notes: Vec<arrivals::Lost>;
+    // v2.1.7 (F-42, #77): updates that cannot sit beside what stays installed.
+    let clash_notes: Vec<conflicts::Clash>;
     {
         // v2.1.5 (F-34, #71), v2.1.6: each package moves Held → Ready at most once
         // (a promote pull) and Ready → Held at most twice (before that pull and
@@ -2649,6 +2656,11 @@ fn run_update(realign: bool) -> UpdateEnd {
                     .iter()
                     .map(|(n, d)| (n.clone(), d.provides.clone()))
                     .collect(),
+                installed_conflicts: installed
+                    .iter()
+                    .filter(|(_, d)| !d.conflicts.is_empty())
+                    .map(|(n, d)| (n.clone(), d.conflicts.clone()))
+                    .collect(),
                 installed_depends: installed
                     .into_iter()
                     .map(|(n, d)| (n, d.depends))
@@ -2675,6 +2687,11 @@ fn run_update(realign: bool) -> UpdateEnd {
                     .iter()
                     .filter(|(_, d)| !d.conflicts.is_empty())
                     .map(|(n, d)| (n.clone(), d.conflicts.clone()))
+                    .collect(),
+                new_replaces: packages
+                    .iter()
+                    .filter(|(_, d)| !d.replaces.is_empty())
+                    .map(|(n, d)| (n.clone(), d.replaces.clone()))
                     .collect(),
                 ..Default::default()
             };
@@ -2829,6 +2846,14 @@ fn run_update(realign: bool) -> UpdateEnd {
                 _ => None,
             })
             .collect();
+        clash_notes = held
+            .iter()
+            .zip(&held_pkgs)
+            .filter_map(|((_, _, _, why), pkg)| match why {
+                HeldReason::CoupledTo(p) => conflicts::why_held(pkg, p, &ready_pkgs, &held_pkgs, &soname_data),
+                _ => None,
+            })
+            .collect();
     }
 
     // v2.1.5 (F-33, #70): a `blocked by` whose blocker has no update of its own
@@ -2951,6 +2976,9 @@ fn run_update(realign: bool) -> UpdateEnd {
     }
     if !lost_notes.is_empty() && !named {
         notice(C_BLUE, "Held so another package keeps working", &arrivals::lost_lines(&lost_notes));
+    }
+    if !clash_notes.is_empty() && !named {
+        notice(C_BLUE, "Held because two packages clash", &conflicts::clash_lines(&clash_notes));
     }
     if !arriving.is_empty() {
         notice(C_BLUE, "New with this update", &arrivals::arrival_lines(&arriving));
@@ -4545,7 +4573,7 @@ mod output_tests {
     fn every_source_has_a_word_and_aur_is_never_blank() {
         let mut pk: HashMap<String, sync_db::PackageDesc> = HashMap::new();
         pk.insert("snapd".into(), sync_db::PackageDesc {
-            builddate: 0, pkgbase: None, version: None, provides: Vec::new(), depends: Vec::new(), conflicts: Vec::new(), repo: Some("extra".into()),
+            builddate: 0, pkgbase: None, version: None, provides: Vec::new(), depends: Vec::new(), conflicts: Vec::new(), replaces: Vec::new(), repo: Some("extra".into()),
         });
         assert_eq!(source_label(&upd("snapd", Source::Pacman), &pk), "extra");
         assert_eq!(source_label(&upd("snapd", Source::Snap), &pk), "Snap", "the #20 trap: same name, other source");
@@ -4668,7 +4696,7 @@ mod output_tests {
 
     fn desc(repo: &str, version: &str, provides: &[&str]) -> sync_db::PackageDesc {
         sync_db::PackageDesc { builddate: 0, pkgbase: None, version: Some(version.into()),
-            provides: provides.iter().map(|s| s.to_string()).collect(), depends: Vec::new(), conflicts: Vec::new(), repo: Some(repo.into()) }
+            provides: provides.iter().map(|s| s.to_string()).collect(), depends: Vec::new(), conflicts: Vec::new(), replaces: Vec::new(), repo: Some(repo.into()) }
     }
 
     #[test]

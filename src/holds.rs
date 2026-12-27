@@ -449,6 +449,12 @@ pub struct SonameData {
     pub new_versions: HashMap<String, String>,
     /// v2.1.7 (F-41, #76): package -> `%CONFLICTS%` of that version.
     pub new_conflicts: HashMap<String, Vec<String>>,
+    /// v2.1.7 (F-42, #77): installed package -> its `%CONFLICTS%` today. What
+    /// stays installed can refuse an update as much as the update can refuse it.
+    pub installed_conflicts: HashMap<String, Vec<String>>,
+    /// v2.1.7 (F-42, #77): package -> `%REPLACES%` of the repositories' version:
+    /// what a full update removes in the same step.
+    pub new_replaces: HashMap<String, Vec<String>>,
 }
 
 /// Every soname some pending candidate would stop providing.
@@ -1130,6 +1136,7 @@ pub fn coupling_demotions(
         .chain(module_dir_coupling_demotions(ready, held, soname))
         .chain(exact_pin_demotions(ready, held, soname))
         .chain(crate::arrivals::lost_name_demotions(ready, held, soname))
+        .chain(crate::conflicts::conflict_demotions(ready, held, soname))
     {
         if claimed.insert(name.clone()) {
             out.push((name, partner));
@@ -1449,6 +1456,7 @@ mod tests {
             provides: Vec::new(),
             depends: Vec::new(),
             conflicts: Vec::new(),
+            replaces: Vec::new(),
             repo: None,
         });
         m
@@ -2837,6 +2845,7 @@ mod tests {
             depends: depends.iter().map(|s| s.to_string()).collect(),
             optdepends: optdepends.iter().map(|s| s.to_string()).collect(),
             as_dependency,
+            ..Default::default()
         }
     }
 

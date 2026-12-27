@@ -420,6 +420,7 @@ mod tests {
                 provides: Vec::new(),
                 depends: Vec::new(),
                 conflicts: Vec::new(),
+                replaces: Vec::new(),
                 repo: None,
             });
         }

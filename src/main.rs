@@ -7,6 +7,7 @@ mod cache;
 mod commands;
 mod events;
 mod config;
+mod conflicts;
 mod holds;
 mod locks;
 mod maint;

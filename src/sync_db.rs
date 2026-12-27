@@ -74,6 +74,9 @@ pub struct PackageDesc {
     /// v2.1.7 (F-41, #76): the `%CONFLICTS%` field, verbatim. A package nog
     /// brings in to keep another one working must not clash with what is here.
     pub conflicts: Vec<String>,
+    /// v2.1.7 (F-42, #77): the `%REPLACES%` field, verbatim. A replaced package
+    /// leaves in the same step, so nothing has to wait for it.
+    pub replaces: Vec<String>,
     /// v1.5.4 (#28): the repository this entry was read from (`core`,
     /// `extra`, `chaotic-aur`, …). The first enabled repository that carries
     /// a name wins, the same order pacman resolves in. `None` for entries
@@ -526,6 +529,7 @@ fn parse_desc(contents: &str) -> Option<(String, PackageDesc)> {
     let mut provides: Vec<String> = Vec::new();
     let mut depends: Vec<String> = Vec::new();
     let mut conflicts: Vec<String> = Vec::new();
+    let mut replaces: Vec<String> = Vec::new();
 
     let mut lines = contents.lines();
     while let Some(line) = lines.next() {
@@ -577,6 +581,15 @@ fn parse_desc(contents: &str) -> Option<(String, PackageDesc)> {
                     conflicts.push(trimmed.to_string());
                 }
             }
+            "%REPLACES%" => {
+                for v in lines.by_ref() {
+                    let trimmed = v.trim();
+                    if trimmed.is_empty() {
+                        break;
+                    }
+                    replaces.push(trimmed.to_string());
+                }
+            }
             "%BASE%" => {
                 if let Some(v) = lines.next() {
                     let trimmed = v.trim();
@@ -591,7 +604,7 @@ fn parse_desc(contents: &str) -> Option<(String, PackageDesc)> {
 
     match (name, date) {
         (Some(n), Some(d)) => {
-            Some((n, PackageDesc { builddate: d, pkgbase, version, provides, depends, conflicts, repo: None }))
+            Some((n, PackageDesc { builddate: d, pkgbase, version, provides, depends, conflicts, replaces, repo: None }))
         }
         _ => None,
     }
@@ -729,11 +742,12 @@ lib32-brotli
     #[test]
     fn parse_desc_reads_depends_without_swallowing_the_next_field() {
         // curl 8.23.0-2 as the core database carries it (F-30, #67).
-        let contents = "%NAME%\ncurl\n\n%VERSION%\n8.23.0-2\n\n%DEPENDS%\nopenssl\nlibcrypto.so=4-64\nlibssl.so=4-64\n\n%CONFLICTS%\ncurl-old\n\n%PROVIDES%\nlibcurl.so=4-64\n\n%BUILDDATE%\n1792846868\n";
+        let contents = "%NAME%\ncurl\n\n%VERSION%\n8.23.0-2\n\n%DEPENDS%\nopenssl\nlibcrypto.so=4-64\nlibssl.so=4-64\n\n%CONFLICTS%\ncurl-old\n\n%REPLACES%\ncurl-older\n\n%PROVIDES%\nlibcurl.so=4-64\n\n%BUILDDATE%\n1792846868\n";
         let (_, desc) = parse_desc(contents).expect("desc should parse");
         assert_eq!(desc.depends, vec!["openssl", "libcrypto.so=4-64", "libssl.so=4-64"]);
         assert_eq!(desc.provides, vec!["libcurl.so=4-64"]);
         assert_eq!(desc.conflicts, vec!["curl-old"]);
+        assert_eq!(desc.replaces, vec!["curl-older"]);
         assert_eq!(desc.builddate, 1792846868);
     }
 }

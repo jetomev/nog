@@ -109,7 +109,7 @@ fn provide_satisfies(provide: &str, need: &str) -> bool {
 
 /// Does a package satisfy a need, by its own name and version or by a provide?
 /// An unknown version of its own is taken to fit: nog holds nothing on a guess.
-fn package_satisfies(name: &str, version: Option<&str>, provides: Option<&Vec<String>>, need: &str) -> bool {
+pub(crate) fn package_satisfies(name: &str, version: Option<&str>, provides: Option<&Vec<String>>, need: &str) -> bool {
     (name == dep_name(need) && (version.is_none() || version_satisfies(version, need)))
         || provides.is_some_and(|l| l.iter().any(|p| provide_satisfies(p, need)))
 }
@@ -610,7 +610,8 @@ mod tests {
     /// `nog update` log, the system as pacman's log says it was that minute, and
     /// that run's own Ready and Held tables. Old packages are read from pacman's
     /// cache, the repositories are today's. A run pacman accepted must report
-    /// nothing; the one of 2026-12-21 must bring in dotnet-runtime-10.0.
+    /// nothing; the one of 2026-12-21 must bring in dotnet-runtime-10.0, and in the
+    /// one of 2026-12-25 the input driver must wait with the X server (F-42).
     ///
     /// `cargo test --release replay_past_updates -- --ignored --nocapture`
     #[test]
@@ -639,7 +640,7 @@ mod tests {
         let logs = std::path::PathBuf::from(std::env::var("HOME").unwrap()).join(".local/share/nog/logs");
         let mut files: Vec<_> = std::fs::read_dir(logs).unwrap().filter_map(|e| Some(e.ok()?.path())).collect();
         files.sort();
-        let (mut runs, mut dotnet_seen) = (0, false);
+        let (mut runs, mut dotnet_seen, mut driver_seen) = (0, false, false);
         for path in files {
             let stamp = path.file_name().unwrap().to_string_lossy().into_owned();
             if !stamp.ends_with(".log") || stamp.len() < 15 || !stamp[..8].bytes().all(|b| b.is_ascii_digit()) {
@@ -669,6 +670,7 @@ mod tests {
             for (n, i) in local_db::load_installed() {
                 d.installed_versions.insert(n.clone(), i.version);
                 d.installed_provides.insert(n.clone(), i.provides);
+                d.installed_conflicts.insert(n.clone(), i.conflicts);
                 d.installed_depends.insert(n, i.depends);
             }
             for (n, p) in &packages {
@@ -677,6 +679,7 @@ mod tests {
                     d.new_provides.insert(n.clone(), p.provides.clone());
                     d.new_depends.insert(n.clone(), p.depends.clone());
                     d.new_conflicts.insert(n.clone(), p.conflicts.clone());
+                    d.new_replaces.insert(n.clone(), p.replaces.clone());
                 }
             }
             // Walk pacman's log back to the minute of the run.
@@ -701,12 +704,20 @@ mod tests {
                         d.installed_versions.remove(n);
                         d.installed_provides.remove(n);
                         d.installed_depends.remove(n);
+                        d.installed_conflicts.remove(n);
                     }
                     Some(v) => match info(n, v) {
-                        Some((prov, dep, ..)) => {
+                        Some((prov, dep, con, _)) => {
                             d.installed_versions.insert(n.into(), v.into());
                             d.installed_provides.insert(n.into(), prov);
                             d.installed_depends.insert(n.into(), dep);
+                            d.installed_conflicts.insert(n.into(), con);
+                        }
+                        // Cleaned from the cache on 2026-12-26; what it provided is
+                        // the reason the run of 2026-12-21 is in this test.
+                        None if n == "dotnet-runtime" && v == "10.0.14.sdk114-2" => {
+                            d.installed_versions.insert(n.into(), v.into());
+                            d.installed_provides.insert(n.into(), list(&["dotnet-runtime=10.0", "dotnet-runtime-10.0"]));
                         }
                         None => {
                             unread += 1;
@@ -730,11 +741,17 @@ mod tests {
             for l in &lost {
                 println!("      {} drops {} ({}): {:?}", l.package, l.need, l.needed_by.join(", "), l.answer);
             }
+            for c in crate::conflicts::clashes(&ready, &held, &d) {
+                println!("      {} clashes with {}{}", c.package, c.with, if c.together { ", held" } else { "" });
+                driver_seen |= stamp.starts_with("20261225-232853")
+                    && c.package == "xf86-input-libinput" && c.with == "xorg-server";
+            }
             if stamp.starts_with("20261221-175146") {
                 dotnet_seen = arrivals(&ready, &held, &d).iter().any(|a| a.package == "dotnet-runtime-10.0");
             }
         }
         println!("{runs} runs");
         assert!(dotnet_seen, "the run of 2026-12-21 brings in dotnet-runtime-10.0");
+        assert!(driver_seen, "the run of 2026-12-25 keeps the input driver with the X server");
     }
 }
