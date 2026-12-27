@@ -154,7 +154,7 @@ Every member of a group inherits the highest tier any member has. You can use th
 
 The driver modules themselves don't need grouping. Once the kernel and headers agree, their rebuilds succeed on their own.
 
-Some links nog finds on its own, without a group: packages built from one recipe, a `lib32-` package and its 64-bit half, a library version another package still needs, *(v2.1.1)* a library version only a held package will bring, *(v2.1.2)* a new package that would take over a held package's library files, *(v2.1.3)* a library a package ships without declaring it, *(v2.1.5)* a package another installed package needs at exactly its current version (it waits until that package is rebuilt, and nog says so: `held on purpose`), *(v2.1.6)* a program built with a newer version of a library than the one you have, while that library is on hold, glibc's series *(v2.0.0)*, and *(v2.1.0)* perl or python moving to a new version: they wait for every installed package with modules in the old version's folder (`/usr/lib/perl5/5.42/`), so nothing is left where the new interpreter never looks.
+Some links nog finds on its own, without a group: packages built from one recipe, a `lib32-` package and its 64-bit half, a library version another package still needs, *(v2.1.1)* a library version only a held package will bring, *(v2.1.2)* a new package that would take over a held package's library files, *(v2.1.3)* a library a package ships without declaring it, *(v2.1.5)* a package another installed package needs at exactly its current version (it waits until that package is rebuilt, and nog says so: `held on purpose`), *(v2.1.6)* a program built with a newer version of a library than the one you have, while that library is on hold, *(v2.1.7)* a name another installed package needs (the new package that brings it back comes in with the update, or the update waits), *(v2.1.7)* a new version that cannot be installed beside something you have (it waits with it), glibc's series *(v2.0.0)*, and *(v2.1.0)* perl or python moving to a new version: they wait for every installed package with modules in the old version's folder (`/usr/lib/perl5/5.42/`), so nothing is left where the new interpreter never looks.
 
 ---
 
@@ -426,7 +426,7 @@ The tier digit is colour-coded — red, yellow, green — and non-official sourc
 | `nog tier --json <name>` · `nog lock --json` | the tier with its reason and hold days; the lock list *(v2.0.0)* |
 | `nog status --json` · `nog history --json` | the dashboard (counts, sources, the plan, locks, last runs); the runs, update decisions and reboot advice as rows *(v2.0.0)* |
 | `nog clean --json` | the maintenance report alone, nothing removed: categories with `id`, `items`, `bytes`, `names`, `how`; then `nog clean --only a,b` runs the clean-up with the tools asking in the program's window *(v2.0.0)* |
-| `nog update --json [--keep a,b]` | the plan, from the same code as a real update, stopped before any question or change; with `--keep`, what you keep back and what must stay with it (`coupled_to`) |
+| `nog update --json [--keep a,b]` | the plan, from the same code as a real update, stopped before any question or change; with `--keep`, what you keep back and what must stay with it (`coupled_to`); since v2.1.7, `arrivals`: the packages not installed today that come in to keep something working |
 
 `--promote` is the opposite: the packages named are ready now and install with the rest of the update (nogForge's Promote). When a coupling rule would pull one back because its partner is still held, the partner is promoted with it instead: promoting `linux-zen` brings `linux-zen-headers` along ("promoted with linux-zen"). Since v2.1.6 this also works for a package that was already Ready, and for partners that only wait for each other, so one promote can bring many packages. If a promoted package still has to stay, nog says which and why under the tables, and nothing else moves because of it; in `--json`, a held package you promoted has `promoted: true`. Keeping a package back wins over promoting it. `nog unlock <pkg> --promote` still installs one at once, on its own.
 
@@ -552,6 +552,8 @@ nog/
 |   |-- history.rs        # Reads nog's own CSV logs  (v2.0.0)
 |   |-- tiers.rs          # Tier classification, including auto-coupling and [groups]
 |   |-- holds.rs          # Hold evaluation, the coupling rules, the linchpin rule (#5, v2.0.0), interpreters (#61, v2.1.0), needed libraries (#67, v2.1.1), packages pulled in (#68, v2.1.2), undeclared libraries (#69, v2.1.3), the foreign fence
+|   |-- arrivals.rs       # Names an update takes away, and the new package that brings one back  (#76, v2.1.7)
+|   |-- conflicts.rs      # New versions that cannot sit beside what stays installed  (#77, v2.1.7)
 |   |-- sightings.rs      # When each update was first seen, so holds always end  (v1.5.2)
 |   |-- cache.rs          # nog clean: pacman's version order, per-tier cache retention  (v1.5.5)
 |   |-- local_db.rs       # Reads pacman's local database: dependency graph (v1.3.1), who links what (v1.4.2)
@@ -574,7 +576,7 @@ nog/
 |-- Cargo.toml / Cargo.lock
 ```
 
-Around 17,600 lines of Rust, with 329 tests that run on every release.
+Around 20,300 lines of Rust, with 393 tests that run on every release.
 
 Packaging lives in the AUR repository, not here. A second `PKGBUILD` in this tree diverged from it silently through two releases while both files reported the same version, so it was removed in v1.4.0 rather than kept in step by hand.
 
@@ -752,6 +754,31 @@ forward with `nog install` as above.
 You can still hit the raw pacman error on v1.3.0 and earlier, or if nog cannot
 read `/var/lib/pacman/local` (it says so, and carries on without the rule).
 
+### `installing <A> breaks dependency '<name>' required by <B>`
+
+The same message as above, with a plain name instead of a library. The new
+version of `<A>` no longer answers to a name `<B>` needs. Seen on 2026-12-21:
+`dotnet-runtime` 11 dropped `dotnet-runtime-10.0`, which `pinta` needs and which
+had become a package of its own.
+
+**As of v2.1.7, nog brings that new package in with the update**, or holds the
+update and says why. On an older version, install them in one step; alone, pacman
+calls the two in conflict:
+
+```sh
+nog install dotnet-runtime-10.0 dotnet-runtime dotnet-host
+```
+
+### `<A> and <B> are in conflict. Remove <B>? [y/N]`
+
+The new version of `<A>` cannot be installed beside the `<B>` you have, usually
+because `<B>`'s own update is still on hold. Answer no. Seen on 2026-12-25: the
+driver `xf86-input-libinput`, rebuilt for the new X server, beside the old one.
+
+**As of v2.1.7, nog holds `<A>` until the two can go in together** (`coupled to
+xorg-server`, under *Held because two packages clash*). On an older version, keep
+it back for this run: `nog update --keep <A>`.
+
 ### `unable to satisfy dependency '<lib>.so=N' required by <A>`
 
 pacman refuses the whole transaction and nothing installs. The mirror image of the
@@ -829,9 +856,17 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 
 ## Roadmap
 
-> **v2.1.6** — 2026-12-16: a program built with a newer library waits for that library ([#73](https://github.com/jetomev/nog/issues/73)), a promoted package that stays on hold says why ([#74](https://github.com/jetomev/nog/issues/74)), and glibc no longer waits for every held package that uses it ([#75](https://github.com/jetomev/nog/issues/75)).
+> **v2.1.7** — 2026-12-26: an update that takes away a name another package needs no longer stops the whole run ([#76](https://github.com/jetomev/nog/issues/76)), and neither does a new version that cannot be installed beside something you have ([#77](https://github.com/jetomev/nog/issues/77)).
 >
-> **v2.1.5** — 2026-12-15: five fixes from real updates, among them an empty package list that now stops the plan ([#65](https://github.com/jetomev/nog/issues/65)) and a pinned package that waits and says why ([#64](https://github.com/jetomev/nog/issues/64)).
+> **v2.1.6** — 2026-12-16: a program built with a newer library waits for that library ([#73](https://github.com/jetomev/nog/issues/73)), a promoted package that stays on hold says why ([#74](https://github.com/jetomev/nog/issues/74)), and glibc no longer waits for every held package that uses it ([#75](https://github.com/jetomev/nog/issues/75)).
+
+### v2.1.7 — names an update takes away, and packages that cannot sit together (F-41 [#76](https://github.com/jetomev/nog/issues/76), F-42 [#77](https://github.com/jetomev/nog/issues/77))
+
+- [x] An update that takes away a name an installed package needs brings in the one new package that gives it back, in the same pacman step, or waits and says why (F-41)
+- [x] A new version that cannot be installed beside something that stays waits with it, and nog names both (F-42)
+- [x] Replayed over 28 real updates: only the two runs that really failed are caught; both cases run for real in the test machine with stand-in packages, where 2.1.6 is refused and 2.1.7 goes through
+- [x] 361 → 388 tests, plus the 5 version checks; warnings 6
+- [x] The test list: 28 of 28 checks pass, the maintainer's own on two release candidates
 
 ### v2.1.6 — programs built with a newer library, promotes that say what happened, and glibc's wait (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74), F-39 [#75](https://github.com/jetomev/nog/issues/75))
 
@@ -841,16 +876,9 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 - [x] 349 → 361 tests, plus the 5 version checks; warnings 6
 - [x] The maintainer ran the test list on two release candidates: 19 of 19 checks pass
 
-### v2.1.5 — five fixes from real updates (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66)) — released 2026-12-15, on GitHub and the AUR
-
-- [x] Each fix built and tested on its own (2026-12-02, Javier's run 2026-12-04), then combined (2026-12-14)
-- [x] An empty or missing package list stops the plan (F-29); a pinned package waits for the one that pins it and says why (F-28); an unused blocker is named with the way to free it (F-33); promote pulls only partners held by time, and the guard names what kept moving (F-34); nog's own parked settings are pointed out (F-36)
-- [x] 329 → 349 tests, plus the 5 version checks; warnings 6
-- [x] The release candidate installed and the test list run by the maintainer; then GitHub, the locally built package, and the AUR push
-
 ### Later
 
-- [ ] **Automatic dependency coupling** — read the exact-version dependencies out of the sync DB and hold those pairs together, rather than inferring them. An audit found 736 such pairs across the repos. v1.2.1 covers the ones that share a pkgbase, which is most of them; this would close the rest and let the version-cohort heuristic step back to handling only families that declare nothing at all. **The soname half of this shipped in v1.3.1** ([#13](https://github.com/jetomev/nog/issues/13)) — a Ready package that would stop providing a library something installed still needs is now held — and since v1.4.2 ([#16](https://github.com/jetomev/nog/issues/16)) "still needs" is read from the programs themselves, not only their declarations. Since v2.1.1 ([#67](https://github.com/jetomev/nog/issues/67)) the other direction too: a Ready package that *needs* a library, or an exact versioned provide, that only a held package will bring waits for it. Since v2.1.2 ([#68](https://github.com/jetomev/nog/issues/68)) also a new package pulled in that would take over a held package's library files, and since v2.1.3 ([#69](https://github.com/jetomev/nog/issues/69)) a library a package ships without declaring it, and since v2.1.6 ([#73](https://github.com/jetomev/nog/issues/73)) a program built with a newer version of such a library than the one installed. What remains is the versioned `=` dependency on a package's own name and version, where the declaration is exact rather than a provide.
+- [ ] **Automatic dependency coupling** — read the exact-version dependencies out of the sync DB and hold those pairs together, rather than inferring them. An audit found 736 such pairs across the repos. v1.2.1 covers the ones that share a pkgbase, which is most of them; this would close the rest and let the version-cohort heuristic step back to handling only families that declare nothing at all. **The soname half of this shipped in v1.3.1** ([#13](https://github.com/jetomev/nog/issues/13)) — a Ready package that would stop providing a library something installed still needs is now held — and since v1.4.2 ([#16](https://github.com/jetomev/nog/issues/16)) "still needs" is read from the programs themselves, not only their declarations. Since v2.1.1 ([#67](https://github.com/jetomev/nog/issues/67)) the other direction too: a Ready package that *needs* a library, or an exact versioned provide, that only a held package will bring waits for it. Since v2.1.2 ([#68](https://github.com/jetomev/nog/issues/68)) also a new package pulled in that would take over a held package's library files, and since v2.1.3 ([#69](https://github.com/jetomev/nog/issues/69)) a library a package ships without declaring it, and since v2.1.6 ([#73](https://github.com/jetomev/nog/issues/73)) a program built with a newer version of such a library than the one installed. Since v2.1.7, a plain name an update takes away ([#76](https://github.com/jetomev/nog/issues/76)) and two packages that cannot be installed together ([#77](https://github.com/jetomev/nog/issues/77)). What remains is the versioned `=` dependency on a package's own name and version, where the declaration is exact rather than a provide.
 - [ ] **First-run setup** — on your first `nog update`, ask whether Tier 1 should auto-release after 30 days or wait for your explicit approval each time.
 - [ ] `nog rollback` — undo a recent update using pacman's cache
 - [ ] A Chaotic-AUR binary package
@@ -871,6 +899,20 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 
 ## Changelog
 
+### v2.1.7 — December 2026
+
+**One package can no longer stop the whole update when it takes away a name another one needs, or when it cannot sit beside something you have installed** (F-41 [#76](https://github.com/jetomev/nog/issues/76), F-42 [#77](https://github.com/jetomev/nog/issues/77)). Both found in the maintainer's own updates in December 2026.
+
+- **What broke, the first time** (F-41). On 2026-12-21 Arch moved .NET (what some apps run on) from version 10 to 11. The old `dotnet-runtime` also answered to the name `dotnet-runtime-10.0`, which the drawing program Pinta needs; the new one does not. Version 10 had become a new package of its own. nog marked the update Ready, and pacman refused the whole run.
+- **What nog does now.** It looks for what brings the name back. When exactly one new repository package does, and it can go in now, it comes in during the same pacman step, marked as a dependency, and nog says so under *New with this update*. When the packages involved are still on hold, the update waits with them. Otherwise it reads `blocked by pinta`. When several packages could bring the name back, nog lists them and leaves the choice to you.
+- **What broke, the second time** (F-42). On 2026-12-25 the mouse and keyboard driver `xf86-input-libinput`, rebuilt for the new X server (the program that draws the screen in an X11 session), was Ready while the X server itself was still on hold. The new driver says it cannot be installed beside the old server, so pacman refused all 86 packages.
+- **What nog does now.** A Ready package whose new version cannot sit beside something that stays installed waits with it, and the same the other way round. nog names both under *Held because two packages clash*. A package the update itself replaces blocks nothing.
+- **What it costs.** Replayed over 28 real updates, the two rules caught those two runs and nothing else.
+- **For programs.** `nog update --json` has a new list, `arrivals`: the packages that come in to keep something working, empty when there are none.
+- **Not covered yet.** A brand-new package pulled in as a dependency, which clashes with something that stays installed, is not checked; pacman still refuses it, so nothing breaks. Packages that come in are in the run's `.log`, not in the CSV history.
+
+Tests: 361 → 388 (the new rules' tests seen failing with each part switched off), plus the 5 version checks. Warnings unchanged at 6.
+
 ### v2.1.6 — December 2026
 
 **A program built with a newer library waits for that library, a promote does what you asked or says why not, and glibc's wait can end** (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74), F-39 [#75](https://github.com/jetomev/nog/issues/75)). All found in the maintainer's own updates in December 2026.
@@ -883,18 +925,6 @@ The kill-switch file failed to parse, usually after a hand-edit. nog fails **clo
 - **glibc's wait could start over forever** (F-39). glibc is the base library almost every program uses. The v2.1.3 rule made it wait for any held package that uses it and was built after it, and there is nearly always one: past its own 30 days, it still read `29 days · coupled to vulkan-icd-loader`. That rule now leaves the C and C++ runtimes alone, as the new rule above does. A newer glibc keeps running programs built for an older one.
 
 Tests: 349 → 361 (the new rules' tests seen failing with each rule switched off), plus the 5 version checks. Warnings unchanged at 6.
-
-### v2.1.5 — December 2026
-
-**Five problems found in real updates, fixed together** (F-28 [#64](https://github.com/jetomev/nog/issues/64), F-29 [#65](https://github.com/jetomev/nog/issues/65), F-33 [#70](https://github.com/jetomev/nog/issues/70), F-34 [#71](https://github.com/jetomev/nog/issues/71), F-36 [#66](https://github.com/jetomev/nog/issues/66)). Each was built and tested on its own on 2026-12-02 and 2026-12-04, then combined for this release.
-
-- **An empty package list stops the plan** (F-29). On 2026-10-29 a mirror served an empty list for [extra], and nog planned for two days from the other lists, calmly: every [extra] package was invisible, so none could be held. Now, when a repository's list is missing, empty or broken, nog stops before planning, names the repository and its first mirror, and changes nothing. It is almost always the mirror: try again later, or move that mirror lower in `/etc/pacman.d/mirrorlist`. With `--json`, no plan is printed and nog exits 1.
-- **A package pinned by another one waits, and nog says why** (F-28). A package can need another at exactly one version, on purpose (a distribution's own build of a desktop, for example). A newer version of the pinned package made pacman refuse the whole update, and nog reported it as "you answered no, or it hit a problem". Now the pinned package waits until the package that pins it is rebuilt for the new version, and nog says so under the tables: *held on purpose by another package*.
-- **A hold that will never lift by itself says so** (F-33). An update stayed "blocked by" a leftover package that nothing on the computer used (gumbo-parser waited 38 days on litehtml0.9). Now the note says the blocker is unused and names the command that frees the update. nog removes nothing by itself. Programs reading `nog update --json` get a new field, `blocker_unused`.
-- **Promoting a package no longer sets off a loop** (F-34). A `--promote` run with a long chain printed "coupling did not converge after 16 passes" and named no package. The cause: promoting pulled along a partner that was itself waiting because of another partner, and the next pass sent it straight back. Now a promote pulls only partners held by time; a partner you locked, kept back or must sign off, or one held by a coupling rule, stays. If the guard ever trips again, the warning names the packages that kept moving.
-- **nog's own new settings are pointed out** (F-36). When nog updates itself, pacman keeps your settings files and parks nog's new defaults beside them as `.pacnew`. Now, after an update and in `nog status`, nog says so, keeps yours in use, and for the tier list counts how many packages each one protects. If yours is on purpose, there is nothing to do.
-
-Tests: 329 → 349 (each fix's tests seen failing with its fix switched off), plus the 5 version checks added on 2026-12-13. Warnings unchanged at 6.
 
 *The complete history lives in [docs/CHANGELOG.md](docs/CHANGELOG.md).*
 

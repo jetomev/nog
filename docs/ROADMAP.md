@@ -2,6 +2,14 @@
 
 *The README carries the upcoming work and the two most recent releases; everything older lives here, newest-first (the [locked convention](../README.md#roadmap)).*
 
+### v2.1.7 — names an update takes away, and packages that cannot sit together (F-41 [#76](https://github.com/jetomev/nog/issues/76), F-42 [#77](https://github.com/jetomev/nog/issues/77))
+
+- [x] An update that takes away a name an installed package needs brings in the one new package that gives it back, in the same pacman step, or waits and says why (F-41)
+- [x] A new version that cannot be installed beside something that stays waits with it, and nog names both (F-42)
+- [x] Replayed over 28 real updates: only the two runs that really failed are caught; both cases run for real in the test machine with stand-in packages, where 2.1.6 is refused and 2.1.7 goes through
+- [x] 361 → 388 tests, plus the 5 version checks; warnings 6
+- [x] The test list: 28 of 28 checks pass, the maintainer's own on two release candidates
+
 ### v2.1.6 — programs built with a newer library, promotes that say what happened, and glibc's wait (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74), F-39 [#75](https://github.com/jetomev/nog/issues/75))
 
 - [x] A Ready program built after a held library's new version waits with it, when the library does not declare its versions (F-37); replayed over 18 real updates (`scripts/replay-f37.py`): 294 of 1,803 would have waited, 49 of them real breaks

@@ -2,6 +2,20 @@
 
 *The README carries the two most recent entries; the complete history lives here, newest-first.*
 
+### v2.1.7 — December 2026
+
+**One package can no longer stop the whole update when it takes away a name another one needs, or when it cannot sit beside something you have installed** (F-41 [#76](https://github.com/jetomev/nog/issues/76), F-42 [#77](https://github.com/jetomev/nog/issues/77)). Both found in the maintainer's own updates in December 2026.
+
+- **What broke, the first time** (F-41). On 2026-12-21 Arch moved .NET (what some apps run on) from version 10 to 11. The old `dotnet-runtime` also answered to the name `dotnet-runtime-10.0`, which the drawing program Pinta needs; the new one does not. Version 10 had become a new package of its own. nog marked the update Ready, and pacman refused the whole run.
+- **What nog does now.** It looks for what brings the name back. When exactly one new repository package does, and it can go in now, it comes in during the same pacman step, marked as a dependency, and nog says so under *New with this update*. When the packages involved are still on hold, the update waits with them. Otherwise it reads `blocked by pinta`. When several packages could bring the name back, nog lists them and leaves the choice to you.
+- **What broke, the second time** (F-42). On 2026-12-25 the mouse and keyboard driver `xf86-input-libinput`, rebuilt for the new X server (the program that draws the screen in an X11 session), was Ready while the X server itself was still on hold. The new driver says it cannot be installed beside the old server, so pacman refused all 86 packages.
+- **What nog does now.** A Ready package whose new version cannot sit beside something that stays installed waits with it, and the same the other way round. nog names both under *Held because two packages clash*. A package the update itself replaces blocks nothing.
+- **What it costs.** Replayed over 28 real updates, the two rules caught those two runs and nothing else.
+- **For programs.** `nog update --json` has a new list, `arrivals`: the packages that come in to keep something working, empty when there are none.
+- **Not covered yet.** A brand-new package pulled in as a dependency, which clashes with something that stays installed, is not checked; pacman still refuses it, so nothing breaks. Packages that come in are in the run's `.log`, not in the CSV history.
+
+Tests: 361 → 388 (the new rules' tests seen failing with each part switched off), plus the 5 version checks. Warnings unchanged at 6.
+
 ### v2.1.6 — December 2026
 
 **A program built with a newer library waits for that library, a promote does what you asked or says why not, and glibc's wait can end** (F-37 [#73](https://github.com/jetomev/nog/issues/73), F-38 [#74](https://github.com/jetomev/nog/issues/74), F-39 [#75](https://github.com/jetomev/nog/issues/75)). All found in the maintainer's own updates in December 2026.

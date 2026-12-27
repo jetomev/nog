@@ -1027,6 +1027,19 @@ you. Library versions and exact version pins have their own rules above. Found
 on 2026-12-21: \fBdotnet-runtime\fR 11 no longer answered to
 \fBdotnet-runtime-10.0\fR, which \fBpinta\fR needs and which had become a
 package of its own.
+.SS Two packages that cannot sit together (v2.1.7, F-42, issue #77)
+A package can say which others it cannot be installed beside. When the new
+version of a Ready package says so about something that stays installed, or
+something that stays installed says so about the new version, pacman refuses the
+whole transaction. nog holds the Ready package instead and names both under
+\fBHeld because two packages clash\fR. When the other one has an update on hold,
+the two share its countdown (\fB"6 days \(bu coupled to xorg-server"\fR) and go
+in together; when it has no update coming, the row reads
+\fBblocked by <package>\fR. A package that the update itself replaces blocks
+nothing. Found on 2026-12-25: the driver \fBxf86-input-libinput\fR, rebuilt for
+the new X server, was Ready while \fBxorg-server\fR was held. Not seen: a
+brand-new package pulled in as a dependency that clashes with something that
+stays.
 .SS Groups (advanced)
 The optional
 .B [groups]
@@ -1303,6 +1316,18 @@ local package database at
 cannot be read \(em
 .B nog
 says so and carries on without the rule.
+.SS \fBinstalling <A> breaks dependency '<name>' required by <B>\fR
+The same message with a plain name instead of a library: the new version of
+\fI<A>\fR no longer answers to a name \fI<B>\fR needs. Since v2.1.7 nog brings in
+the new package that gives the name back, or holds the update and says why. On an
+older version, install them in one step, for example
+.BR "nog install dotnet-runtime-10.0 dotnet-runtime dotnet-host" .
+.SS \fB<A> and <B> are in conflict. Remove <B>? [y/N]\fR
+The new version of \fI<A>\fR cannot be installed beside the \fI<B>\fR you have,
+usually because the update of \fI<B>\fR is still on hold. Answer no. Since v2.1.7
+nog holds \fI<A>\fR until the two can go in together. On an older version, keep it
+back for this run:
+.BR "nog update --keep <A>" .
 .SS pacman's log shows only one ignored package
 .B nog
 passes a single comma-joined
